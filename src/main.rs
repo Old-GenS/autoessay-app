@@ -1,0 +1,119 @@
+use std::io::{IsTerminal, Read};
+use std::path::Path;
+use std::process::ExitCode;
+
+use anyhow::{Context, Result, bail};
+use autoessay::key::{find_key, keys_file, save_key};
+use autoessay::openrouter::{Ask, OpenRouter};
+use autoessay::write::write_essay;
+use autoessay::{EDITOR, WRITER};
+use clap::{Parser, Subcommand};
+use regex::Regex;
+
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Manage your OpenRouter key
+    Keys {
+        #[command(subcommand)]
+        action: Keys,
+    },
+    /// Make real calls to prove OpenRouter works
+    Check,
+    /// Write an essay on a topic
+    Write {
+        topic: String,
+        #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u32).range(100..=10_000))]
+        words: u32,
+    },
+}
+
+#[derive(Subcommand)]
+enum Keys {
+    /// Paste your key: it is tested, then saved
+    Add,
+}
+
+fn main() -> ExitCode {
+    let done = match Cli::parse().command {
+        Command::Keys { action: Keys::Add } => add_key(),
+        Command::Check => check(),
+        Command::Write { topic, words } => write(&topic, words as usize),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("FAILED: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn connect() -> Result<(OpenRouter, String)> {
+    let (key, source) = find_key()?.context("No key yet. Run: autoessay keys add")?;
+    Ok((OpenRouter::new(&key)?, source))
+}
+
+fn add_key() -> Result<()> {
+    let key = if std::io::stdin().is_terminal() {
+        rpassword::prompt_password("Paste the OpenRouter API key (it stays hidden), then press Return: ")?
+    } else {
+        let mut piped = String::new();
+        std::io::stdin().read_to_string(&mut piped)?;
+        piped
+    };
+    let key = key.trim();
+    if key.is_empty() {
+        bail!("No key given.");
+    }
+    OpenRouter::new(key)?.key_info().context("Nothing was saved")?;
+    let file = keys_file()?;
+    save_key(&file, key)?;
+    println!("The key works. Saved it to {}", file.display());
+    check()
+}
+
+/// Prove the connection works, one step at a time.
+fn check() -> Result<()> {
+    let (client, source) = connect()?;
+    println!("1. Key: found in {source}");
+    let left = match client.key_info()?["limit_remaining"].as_f64() {
+        Some(left) => format!("${left:.2} left on this key"),
+        None => "no key limit".to_string(),
+    };
+    println!("2. Key accepted by OpenRouter ({left})");
+    for (step, job, model) in [(3, "Writer", WRITER), (4, "Editor", EDITOR)] {
+        let prompt = "In one short sentence, say why city trees matter.";
+        let answer = client.ask(Ask { model, prompt, ..Ask::default() })?;
+        println!("{step}. {job} {} answered: {}", answer.model, answer.text.trim());
+    }
+    println!("Everything works. (${:.6})", client.spent());
+    Ok(())
+}
+
+fn write(topic: &str, words: usize) -> Result<()> {
+    let (client, _) = connect()?;
+    let name = Regex::new("[^a-z0-9]+")?.replace_all(&topic.to_lowercase(), "-").into_owned();
+    let name: String = name.trim_matches('-').chars().take(50).collect();
+    let folder = Path::new("essays").join(format!("{}-{name}", chrono::Local::now().format("%Y-%m-%d-%H%M%S")));
+
+    let (essay, reviews) = write_essay(&client, topic, words, &folder).with_context(|| {
+        let (folder, spent) = (folder.display(), client.spent());
+        format!("Anything finished so far is in {folder} (${spent:.4} spent)")
+    })?;
+    let total: usize = reviews.iter().map(|review| review.words).sum();
+    println!("Done: {} ({total} words, ${:.4})", essay.display(), client.spent());
+    let weak = reviews.iter().filter(|review| !review.problems().is_empty()).count();
+    if weak > 0 {
+        let claims: usize = reviews.iter().map(|review| review.unsupported.len()).sum();
+        println!("{weak} of {} sections still have problems, {claims} unsupported claims.", reviews.len());
+    }
+    println!("Review: {}", folder.join("review.md").display());
+    Ok(())
+}

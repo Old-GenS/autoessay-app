@@ -4,20 +4,21 @@ Give it a topic. It researches the web, plans an argument, writes the essay, che
 against its sources, and rewrites the weak ones. You get a Markdown essay with linked sources.
 
 It uses AI models through [OpenRouter](https://openrouter.ai). A 500 to 900 word essay costs about
-5 cents and takes 4 to 5 minutes.
+5 cents and takes 3 to 5 minutes.
 
 ## Set up
 
-You need [uv](https://docs.astral.sh/uv/) and an [OpenRouter key](https://openrouter.ai/keys).
+You need [Rust](https://rustup.rs) and an [OpenRouter key](https://openrouter.ai/keys).
 
-    uv run autoessay keys add    # paste your key: it is tested, then saved
-    uv run autoessay check       # both models answer a real question
+    cargo install --path .       # puts the autoessay command on your machine
+    autoessay keys add           # paste your key: it is tested, then saved
+    autoessay check              # both models answer a real question
 
 ## Write an essay
 
-    uv run autoessay write "Should cities make public transport free" --words 800
+    autoessay write "Should cities make public transport free" --words 800
 
-Without `--words` it aims for 1000. Each essay gets its own folder in `essays/`:
+Without `--words` it aims for 1000. Each essay gets its own folder in `essays/`, inside the folder you run it from:
 
 | File | What it is |
 |---|---|
@@ -33,13 +34,13 @@ that file says so.
 ## Where the key lives
 
 In one private file, `~/.config/autoessay/env`, the same way agent-hive does it.
-`OPENROUTER_API_KEY` in the environment wins over the file. A `.env` in this folder is used last.
+`OPENROUTER_API_KEY` in the environment wins over the file. A `.env` in the folder you run it from is used last.
 
 ## If something fails
 
 | Message | What to do |
 |---|---|
-| `No key yet` | Run `uv run autoessay keys add` |
+| `No key yet` | Run `autoessay keys add` |
 | `error 401` | The key is wrong or was deleted. Make a new one and add it |
 | `error 402` | Add credits, or raise the key's limit |
 | `error 429` | Wait a minute and try again |

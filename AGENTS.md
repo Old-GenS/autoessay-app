@@ -19,7 +19,8 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
 
 ## Code
 
-- Only `openrouter.py` talks to OpenRouter. Check its current docs before changing a request.
+- Rust only. No Python.
+- Only `openrouter.rs` talks to OpenRouter. Check its current docs before changing a request.
 - The writer and the editor must be different models.
 - Never hide a failure. Stop with OpenRouter's own message, or list the problem in `review.md`.
 - A source must come from the web search. Never let a model supply its own.
@@ -27,8 +28,10 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
 
 ## Commands
 
-    uv run pytest                              # offline, under a second
-    uv run autoessay check                     # real calls, well under a cent
-    uv run autoessay write "topic" --words 500 # real essay, about 5 cents and 4 minutes
+    cargo test                                        # offline
+    cargo clippy --all-targets                        # keep it clean
+    cargo run -- check                                # real calls, well under a cent
+    cargo test --test planted_errors -- --ignored     # real: does the check catch errors? half a cent
+    cargo run -- write "topic" --words 500            # real essay, about 5 cents and 4 minutes
 
 Real runs spend the user's credit. Use short essays, and only as many as you need.

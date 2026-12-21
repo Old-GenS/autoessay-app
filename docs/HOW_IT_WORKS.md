@@ -10,7 +10,7 @@
 | Finish | None | Citations are renumbered in reading order and unused sources are dropped |
 
 The writer is `deepseek/deepseek-v4.1-flash` and the editor is `xiaomi/mimo-v2.6-pro`. They are set
-at the top of `src/autoessay/cli.py`. They are different models so that nothing grades its own work.
+at the top of `src/lib.rs`. They are different models so that nothing grades its own work.
 
 ## Keeping facts honest
 
@@ -33,8 +33,12 @@ writing, or misses its word count by more than 20%.
 
 | File | Job |
 |---|---|
-| `cli.py` | Commands and model names |
-| `key.py` | Finds and saves the key |
-| `openrouter.py` | The only code that talks to OpenRouter |
-| `write.py` | Research, outline, draft, sources |
-| `check.py` | Check, rewrite, review |
+| `main.rs` | Commands |
+| `lib.rs` | Model names |
+| `key.rs` | Finds and saves the key |
+| `openrouter.rs` | The only code that talks to OpenRouter |
+| `write.rs` | Research, outline, draft, sources |
+| `check.rs` | Check, rewrite, review |
+
+Everything is Rust. `src/` is a library with a small command line on top, so the app window can use the
+same code.

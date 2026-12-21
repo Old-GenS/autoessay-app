@@ -1,7 +1,5 @@
-.venv/
-__pycache__/
-.pytest_cache/
+/target/
+/essays/
 .env
 .env.*
-essays/
 .DS_Store
