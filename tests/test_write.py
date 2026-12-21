@@ -1,4 +1,4 @@
-from autoessay.write import finish_sources, number_sources, read_outline
+from autoessay.write import finish_sources, number_sources, read_outline, share_words
 
 SOURCES = [("https://a.example/x", "A"), ("https://b.example/", "B"), ("https://c.example", "C")]
 
@@ -21,6 +21,12 @@ def test_citations_are_renumbered_and_invented_ones_dropped():
 
 
 def test_planning_labels_are_removed_from_headings():
-    text = """{"title": "T", "thesis": "H", "sections":
-        [{"heading": "2. The money (200 words)", "plan": "p", "words": 200}]}"""
-    assert read_outline(text)[2] == [{"heading": "The money", "plan": "p", "words": 200}]
+    outline = {"title": "T", "thesis": "H"}
+    outline["sections"] = [{"heading": "2. The money (200 words)", "plan": "p", "words": 200}]
+    assert read_outline(outline)[2] == [{"heading": "The money", "plan": "p", "words": 200}]
+
+
+def test_section_word_counts_add_up_to_the_request():
+    sections = [{"words": 300}, {"words": 700}]
+    share_words(sections, 500)
+    assert [s["words"] for s in sections] == [150, 350]

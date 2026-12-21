@@ -61,12 +61,18 @@ def write(topic: str, words: int) -> int:
         return 1
     name = re.sub(r"[^a-z0-9]+", "-", topic.lower()).strip("-")[:50]
     folder = Path("essays") / f"{datetime.now():%Y-%m-%d-%H%M%S}-{name}"
+    client = OpenRouter(found[0])
     try:
-        essay, cost = write_essay(OpenRouter(found[0]), WRITER, EDITOR, topic, words, folder)
+        essay, reviews = write_essay(client, WRITER, EDITOR, topic, words, folder)
     except OpenRouterError as error:
-        print(f"FAILED: {error}\nAnything finished so far is in {folder}")
+        print(f"FAILED: {error}\nAnything finished so far is in {folder} (${client.spent:.4f} spent)")
         return 1
-    print(f"Done: {essay} ({len(essay.read_text(encoding='utf-8').split())} words, ${cost:.4f})")
+    print(f"Done: {essay} ({sum(r.words for r in reviews)} words, ${client.spent:.4f})")
+    claims = sum(len(r.unsupported) for r in reviews)
+    weak = sum(bool(r.problems) for r in reviews)
+    if weak:
+        print(f"{weak} of {len(reviews)} sections still have problems, {claims} unsupported claims.")
+    print(f"Review: {folder / 'review.md'}")
     return 0
 
 

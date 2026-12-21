@@ -1,25 +1,52 @@
 # autoessay
 
-Researches, drafts, scores and revises essays through OpenRouter.
+Give it a topic. It researches the web, plans an argument, writes the essay, checks every section
+against its sources, and rewrites the weak ones. You get a Markdown essay with linked sources.
 
-    uv run autoessay keys add # paste your OpenRouter key: it is tested, then saved
-    uv run autoessay check    # make real calls to prove OpenRouter works
-    uv run autoessay write "Why cities should plant more trees" --words 800
-    uv run pytest             # offline tests
+It uses AI models through [OpenRouter](https://openrouter.ai). A 500 to 900 word essay costs about
+5 cents and takes 4 to 5 minutes.
+
+## Set up
+
+You need [uv](https://docs.astral.sh/uv/) and an [OpenRouter key](https://openrouter.ai/keys).
+
+    uv run autoessay keys add    # paste your key: it is tested, then saved
+    uv run autoessay check       # both models answer a real question
+
+## Write an essay
+
+    uv run autoessay write "Should cities make public transport free" --words 800
+
+Without `--words` it aims for 1000. Each essay gets its own folder in `essays/`:
+
+| File | What it is |
+|---|---|
+| `essay.md` | The finished essay |
+| `review.md` | Scores for each section, and any problem still left |
+| `research.md` | The notes and every source found |
+| `outline.md` | The thesis and the plan |
+| `draft.md` | The sections before checking and rewriting |
+
+Read `review.md` before you use an essay. A section can still have a problem after its rewrite, and
+that file says so.
 
 ## Where the key lives
 
-Same as agent-hive: one private file, `~/.config/autoessay/env`, on every
-machine. The command line and the app window (step 5) both use it, so end users
-paste their key into the app once. No Keychain. `OPENROUTER_API_KEY` in the
-environment wins over the file, and a `.env` in this folder is the last resort.
+In one private file, `~/.config/autoessay/env`, the same way agent-hive does it.
+`OPENROUTER_API_KEY` in the environment wins over the file. A `.env` in this folder is used last.
 
-## Order of work
+## If something fails
 
-Each step has to work with real OpenRouter answers before the next one starts.
+| Message | What to do |
+|---|---|
+| `No key yet` | Run `uv run autoessay keys add` |
+| `error 401` | The key is wrong or was deleted. Make a new one and add it |
+| `error 402` | Add credits, or raise the key's limit |
+| `error 429` | Wait a minute and try again |
+| `answered in the wrong format twice` | Run it again. Finished stages stay in the essay's folder |
 
-1. Connection (`autoessay check`)
-2. Topic to finished draft: research with web sources, outline, sections, `essay.md`
-3. A second model scores each section, and weak ones are rewritten
-4. Style profiles, source checking, reader panel
-5. App window
+## More
+
+- [How it works](docs/HOW_IT_WORKS.md)
+- [Roadmap](ROADMAP.md)
+- [Rules for coding agents](AGENTS.md)

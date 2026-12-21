@@ -1,9 +1,9 @@
 """Topic in, finished draft out: research, outline, sections, essay.md."""
 
-import json
 import re
 from pathlib import Path
 
+from .check import Review, improve, report
 from .openrouter import OpenRouter, OpenRouterError
 
 WEB_SEARCH = {
@@ -37,10 +37,11 @@ varied sentences. Make an argument and back it with evidence. No filler, no clic
 source number exactly as the notes give it, like [2]. Never invent a fact or a source number."""
 
 
-def write_essay(client: OpenRouter, writer: str, editor: str, topic: str, words: int, folder: Path):
-    """Write the essay into `folder`, saving each stage as it finishes. Returns (path, cost)."""
+def write_essay(
+    client: OpenRouter, writer: str, editor: str, topic: str, words: int, folder: Path
+) -> tuple[Path, list[Review]]:
+    """Write the essay into `folder`, saving each stage as it finishes."""
     folder.mkdir(parents=True)
-    cost = 0.0
 
     print("Researching the web...", flush=True)
     found = client.ask(
@@ -51,7 +52,6 @@ def write_essay(client: OpenRouter, writer: str, editor: str, topic: str, words:
         "of the page it came from in parentheses. Only use what the pages say.",
         tools=[WEB_SEARCH],
     )
-    cost += found.cost or 0
     if not found.sources:
         raise OpenRouterError("The web search returned no sources, so there is nothing to cite.")
     notes = number_sources(found.text, found.sources)
@@ -68,48 +68,52 @@ def write_essay(client: OpenRouter, writer: str, editor: str, topic: str, words:
         'Reply with only this JSON: {"title": "...", "thesis": "...", "sections": '
         '[{"heading": "...", "plan": "...", "words": 100}]}'
     )
-    for attempt in (1, 2):
-        reply = client.ask(editor, prompt, schema=OUTLINE)
-        cost += reply.cost or 0
-        try:
-            title, thesis, sections = read_outline(reply.text)
-            break
-        except (ValueError, KeyError, TypeError) as error:
-            if attempt == 2:
-                raise OpenRouterError(
-                    f"The outline came back in the wrong shape twice: {reply.text[:300]}"
-                ) from error
-            print("  The outline came back in the wrong shape. Trying once more...", flush=True)
+    title, thesis, sections = client.ask_json(editor, prompt, OUTLINE, read_outline)
+    share_words(sections, words)
     plan = "\n".join(f"- {s['heading']} ({s['words']} words): {s['plan']}" for s in sections)
     (folder / "outline.md").write_text(f"# {title}\n\n{thesis}\n\n{plan}\n", encoding="utf-8")
 
-    body = ""
     for number, section in enumerate(sections, 1):
         print(f"Writing section {number} of {len(sections)}: {section['heading']}", flush=True)
         reply = client.ask(
             writer,
             f"Research notes:\n{notes}\n\nEssay: {title}\nThesis: {thesis}\nOutline:\n{plan}\n\n"
-            f"Written so far:\n{body or '(nothing yet)'}\n\nWrite only the section "
+            f"Written so far:\n{join_sections(sections) or '(nothing yet)'}\n\nWrite only the section "
             f"\"{section['heading']}\", about {section['words']} words. Continue from what is "
             "written, without repeating it. Return just the paragraphs, with no heading.",
             system=VOICE,
         )
-        cost += reply.cost or 0
-        body += f"## {section['heading']}\n\n{reply.text.strip()}\n\n"
+        section["text"] = reply.text.strip()
+        # Saved as it goes, with the research notes' own source numbers.
+        (folder / "draft.md").write_text(join_sections(sections), encoding="utf-8")
+
+    reviews = improve(client, writer, editor, VOICE, notes, thesis, sections)
+    (folder / "review.md").write_text(report(sections, reviews), encoding="utf-8")
 
     essay = folder / "essay.md"
-    essay.write_text(f"# {title}\n\n{finish_sources(body, found.sources)}", encoding="utf-8")
-    return essay, cost
+    text = finish_sources(join_sections(sections), found.sources)
+    essay.write_text(f"# {title}\n\n{text}", encoding="utf-8")
+    return essay, reviews
 
 
-def read_outline(text: str) -> tuple[str, str, list[dict]]:
-    outline = json.loads(text)
+def join_sections(sections: list[dict]) -> str:
+    return "".join(f"## {s['heading']}\n\n{s['text']}\n\n" for s in sections if "text" in s)
+
+
+def share_words(sections: list[dict], words: int) -> None:
+    """Scale the outline's word counts so they add up to what was asked for."""
+    total = sum(section["words"] for section in sections)
+    for section in sections:
+        section["words"] = round(section["words"] * words / total)
+
+
+def read_outline(outline: dict) -> tuple[str, str, list[dict]]:
     sections = []
     for section in outline["sections"]:
         # Models like to put the plan's number and word count in the heading itself.
         heading = re.sub(r"\s*\(\d+ words\)\s*$", "", section["heading"])
         heading = re.sub(r"^\s*\d+[.)]\s*", "", heading)
-        sections.append({"heading": heading, "plan": section["plan"], "words": int(section["words"])})
+        sections.append({"heading": heading, "plan": section["plan"], "words": max(1, int(section["words"]))})
     if not sections:
         raise ValueError("no sections")
     return outline["title"], outline["thesis"], sections
