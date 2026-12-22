@@ -150,8 +150,9 @@ pub fn improve(
     notes: &str,
     thesis: &str,
     sections: Vec<Section>,
+    step: &dyn Fn(&str),
 ) -> Result<Vec<(Section, Review)>> {
-    println!("Checking every section against the research...");
+    step("Checking every section against the research");
     let checked = at_once(sections, |section| {
         let review = check_section(client, notes, thesis, &section)?;
         Ok((section, review))
@@ -161,7 +162,7 @@ pub fn improve(
     if weak == 0 {
         return Ok(checked);
     }
-    println!("Rewriting {weak} of {} sections...", checked.len());
+    step(&format!("Rewriting {weak} of {} sections", checked.len()));
     at_once(checked, |(section, review)| {
         if review.problems().is_empty() {
             return Ok((section, review));
@@ -228,7 +229,7 @@ mod tests {
             Ok((200, json!({"choices": [{"message": {"content": content}}]}).to_string()))
         });
         let section = Section { heading: "H".into(), plan: "P".into(), words: 10, text: text.into() };
-        let (section, review) = improve(&client, "notes", "thesis", vec![section]).unwrap().remove(0);
+        let (section, review) = improve(&client, "notes", "thesis", vec![section], &|_| ()).unwrap().remove(0);
         let prompts = prompts.lock().unwrap().clone();
         (section, review, prompts)
     }

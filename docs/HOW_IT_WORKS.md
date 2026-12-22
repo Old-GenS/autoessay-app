@@ -39,6 +39,8 @@ writing, or misses its word count by more than 20%.
 | `openrouter.rs` | The only code that talks to OpenRouter |
 | `write.rs` | Research, outline, draft, sources |
 | `check.rs` | Check, rewrite, review |
+| `app/src/main.rs` | The desktop app's commands (Tauri) |
+| `app/ui/app.js` | The app's screens |
+| `app/ui/essay.js` | Shows an essay with its sources and problems. It reads the format of `essay.md` and `review.md`, so change them together |
 
-Everything is Rust. `src/` is a library with a small command line on top, so the app window can use the
-same code.
+Everything is Rust. `src/` is a library. The command line and the desktop app are both thin layers over it.

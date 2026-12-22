@@ -5,10 +5,9 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use autoessay::key::{find_key, keys_file, save_key};
 use autoessay::openrouter::{Ask, OpenRouter};
-use autoessay::write::write_essay;
+use autoessay::write::{Progress, essay_folder, write_essay};
 use autoessay::{EDITOR, WRITER};
 use clap::{Parser, Subcommand};
-use regex::Regex;
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -99,11 +98,13 @@ fn check() -> Result<()> {
 
 fn write(topic: &str, words: usize) -> Result<()> {
     let (client, _) = connect()?;
-    let name = Regex::new("[^a-z0-9]+")?.replace_all(&topic.to_lowercase(), "-").into_owned();
-    let name: String = name.trim_matches('-').chars().take(50).collect();
-    let folder = Path::new("essays").join(format!("{}-{name}", chrono::Local::now().format("%Y-%m-%d-%H%M%S")));
-
-    let (essay, reviews) = write_essay(&client, topic, words, &folder).with_context(|| {
+    let folder = essay_folder(Path::new("essays"), topic);
+    let show = |progress: Progress| {
+        if let Progress::Step(text) = progress {
+            println!("{text}...");
+        }
+    };
+    let (essay, reviews) = write_essay(&client, topic, words, &folder, &show).with_context(|| {
         let (folder, spent) = (folder.display(), client.spent());
         format!("Anything finished so far is in {folder} (${spent:.4} spent)")
     })?;

@@ -19,7 +19,8 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
 
 ## Code
 
-- Rust only. No Python.
+- Rust only, no Python. The app's window is plain HTML, CSS and JavaScript with no build step.
+- The app and the command line must share the code in `src/`. Don't copy logic into `app/`.
 - Only `openrouter.rs` talks to OpenRouter. Check its current docs before changing a request.
 - The writer and the editor must be different models.
 - Never hide a failure. Stop with OpenRouter's own message, or list the problem in `review.md`.
@@ -28,8 +29,9 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
 
 ## Commands
 
-    cargo test                                        # offline
-    cargo clippy --all-targets                        # keep it clean
+    cargo test --workspace                            # offline
+    cargo clippy --workspace --all-targets            # keep it clean
+    cd app && npx @tauri-apps/cli@2 dev               # run the desktop app
     cargo run -- check                                # real calls, well under a cent
     cargo test --test planted_errors -- --ignored     # real: does the check catch errors? half a cent
     cargo run -- write "topic" --words 500            # real essay, about 5 cents and 4 minutes

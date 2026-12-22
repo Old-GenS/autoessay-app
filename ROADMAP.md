@@ -7,11 +7,13 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
 1. **Connection.** Save a key, and get real answers from both models.
 2. **Topic to essay.** Web research, outline, sections, linked sources.
 3. **Check and rewrite.** Facts, argument, writing and length, with one rewrite.
+4. **Desktop app.** Paste a key once, type a topic, watch it write, read the essay with its sources
+   and problems marked, and save a copy.
 
 ## Next
 
-4. **App window.** Paste a key once, type a topic, watch it write, read the essay and its review,
-   and export it. It uses the same key file as the command line.
+- **Installers other people can open.** Macs block unsigned apps, so this needs an Apple Developer
+  account. Windows and Linux builds haven't been tried.
 
 ## Later
 

@@ -1,0 +1,17 @@
+[package]
+name = "autoessay-app"
+version = "0.1.0"
+edition = "2024"
+description = "The autoessay desktop app"
+
+[dependencies]
+anyhow = "1.0.105"
+autoessay = { version = "0.1.0", path = ".." }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

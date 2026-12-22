@@ -30,20 +30,36 @@ struct Outline {
     sections: Vec<Section>,
 }
 
+/// What is happening during a run, for the command line or the app window to show.
+pub enum Progress<'a> {
+    Step(&'a str),
+    /// The sections written so far, as Markdown.
+    Draft(&'a str),
+}
+
+/// A new folder name for an essay, inside `parent`.
+pub fn essay_folder(parent: &Path, topic: &str) -> PathBuf {
+    let name = Regex::new("[^a-z0-9]+").unwrap().replace_all(&topic.to_lowercase(), "-").into_owned();
+    let name: String = name.trim_matches('-').chars().take(50).collect();
+    parent.join(format!("{}-{name}", chrono::Local::now().format("%Y-%m-%d-%H%M%S")))
+}
+
 /// Write the essay into `folder`, saving each stage as it finishes.
 pub fn write_essay(
     client: &OpenRouter,
     topic: &str,
     words: usize,
     folder: &Path,
+    show: &dyn Fn(Progress),
 ) -> Result<(PathBuf, Vec<Review>)> {
+    let step = |text: &str| show(Progress::Step(text));
     fs::create_dir_all(folder)?;
     let save = |name: &str, text: String| {
         let file = folder.join(name);
         fs::write(&file, text).with_context(|| format!("Could not save {}", file.display()))
     };
 
-    println!("Researching the web...");
+    step("Researching the web");
     let prompt = format!(
         "Research this essay topic by searching the web: {topic}\n\n\
          Search from more than one angle, including the strongest case against. Then write notes: \
@@ -65,9 +81,9 @@ pub fn write_essay(
         listing += &format!("[{}] {}: {}\n", i + 1, source.title, source.url);
     }
     save("research.md", format!("{notes}\n\n## Sources\n\n{listing}"))?;
-    println!("  {} sources", found.sources.len());
+    step(&format!("Found {} sources", found.sources.len()));
 
-    println!("Outlining...");
+    step("Planning the argument");
     let Outline { title, thesis, mut sections } = outline(client, topic, words, &notes)?;
     let plan: Vec<String> = sections
         .iter()
@@ -78,7 +94,7 @@ pub fn write_essay(
 
     for i in 0..sections.len() {
         let Section { heading, words, .. } = &sections[i];
-        println!("Writing section {} of {}: {heading}", i + 1, sections.len());
+        step(&format!("Writing section {} of {}: {heading}", i + 1, sections.len()));
         let so_far = match join(&sections[..i]) {
             none if none.is_empty() => "(nothing yet)".to_string(),
             some => some,
@@ -92,10 +108,12 @@ pub fn write_essay(
         let ask = Ask { model: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
         sections[i].text = client.ask(ask)?.text.trim().to_string();
         // Saved as it goes, with the research notes' own source numbers.
-        save("draft.md", join(&sections[..=i]))?;
+        let draft = join(&sections[..=i]);
+        show(Progress::Draft(&draft));
+        save("draft.md", draft)?;
     }
 
-    let checked = improve(client, &notes, &thesis, sections)?;
+    let checked = improve(client, &notes, &thesis, sections, &step)?;
     save("review.md", report(&checked))?;
     let (sections, reviews): (Vec<Section>, Vec<Review>) = checked.into_iter().unzip();
     save("essay.md", format!("# {title}\n\n{}", finish_sources(&join(&sections), &found.sources)))?;

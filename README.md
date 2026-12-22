@@ -6,15 +6,25 @@ against its sources, and rewrites the weak ones. You get a Markdown essay with l
 It uses AI models through [OpenRouter](https://openrouter.ai). A 500 to 900 word essay costs about
 5 cents and takes 3 to 5 minutes.
 
-## Set up
+## The app
 
-You need [Rust](https://rustup.rs) and an [OpenRouter key](https://openrouter.ai/keys).
+You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) to build it:
+
+    cd app && npx @tauri-apps/cli@2 build
+
+The installer lands in `target/release/bundle/`. Open the app, paste an
+[OpenRouter key](https://openrouter.ai/keys) once, type a topic, and watch it write. In the finished
+essay, sources sit beside the section that uses them, and anything that failed its check is marked
+in yellow with the reason. **Save a copy** exports it as Markdown.
+
+The app keeps its essays in `~/Library/Application Support/io.github.old-gens.autoessay/essays/` on a
+Mac. It uses the same key as the command line.
+
+## The command line
 
     cargo install --path .       # puts the autoessay command on your machine
     autoessay keys add           # paste your key: it is tested, then saved
     autoessay check              # both models answer a real question
-
-## Write an essay
 
     autoessay write "Should cities make public transport free" --words 800
 
