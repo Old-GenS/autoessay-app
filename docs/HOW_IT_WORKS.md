@@ -3,31 +3,51 @@
 | Stage | Model | What happens |
 |---|---|---|
 | Research | Editor | Up to 3 web searches and 15 pages. Notes keep one fact per bullet with its URL |
-| Outline | Editor | A title, a thesis and 3 to 6 sections, with word counts scaled to the request |
+| Outline | Editor | A title, a thesis and 3 to 8 sections, depending on length, with only the strongest evidence |
 | Draft | Writer | One section at a time, each seeing what is already written |
-| Check | Editor | Every section is compared with the notes and scored |
-| Rewrite | Writer | Weak sections are rewritten once, checked again, and the better version is kept |
+| Check | Editor | Every section is compared with the notes. One with problems is rewritten once, and the better version is kept |
+| Review | Editor | An expert, a general reader and an editor each read the whole essay, score it and list its worst problems |
+| Revise | Both | See below. Up to 2 rounds |
 | Finish | None | Citations are renumbered in reading order and unused sources are dropped |
 
 The writer is `deepseek/deepseek-v4.1-flash` and the editor is `xiaomi/mimo-v2.6-pro`. They are set
 at the top of `src/lib.rs`. They are different models so that nothing grades its own work.
+
+The rules for good writing are `VOICE` in `src/write.rs`. Every draft and rewrite gets them.
+
+## A round of revision
+
+1. The editor turns the three reviews into one plan: at most 3 changes per section, with cuts to make
+   room, and a new title if the old one overpromises. Where the expert wants more caveats and the
+   general reader is lost, the claim is cut.
+2. The writer revises those sections in order, each time seeing the whole essay.
+3. The changed sections go through the check again. A section that ends up with more unsupported
+   claims than before goes back to its old text.
+4. The three reviewers see both versions without being told which is new. The new one needs 2 of 3 votes.
+   If it loses, the next plan is told why.
+
+It stops early if every reviewer gives 8 out of 10. The scores hardly move between versions, so the
+votes decide, not the scores. The essay is saved after each review, so a run that fails while
+revising still leaves its best version.
 
 ## Keeping facts honest
 
 - If the web search finds no sources, the run stops. It never writes from memory instead.
 - A URL in the notes that the search did not return is marked "do not use".
 - A citation number that is not in the source list is removed.
-- The check lists any statement the notes don't support, and any wrong source number.
+- The check lists any statement the notes don't support or contradict each other about, and any wrong
+  source number.
 
-A section needs a rewrite if it has an unsupported claim, scores under 4 out of 5 for argument or
-writing, or misses its word count by more than 20%.
+A section needs a rewrite if it has an unsupported claim misses its word count by more than 15%, or
+has more than three figures in one paragraph.
 
 ## Limits
 
 - Research reads the excerpts the search returns, not always whole pages.
 - The check compares the essay with the notes, not with the original pages. If the notes misread a
   page, the check won't notice.
-- There is one rewrite. Whatever is still wrong is listed in `review.md`.
+- The reviewers are one model playing three parts, so they can share a blind spot.
+- Whatever is still wrong at the end is listed in `review.md`.
 
 ## The code
 
@@ -38,9 +58,10 @@ writing, or misses its word count by more than 20%.
 | `key.rs` | Finds and saves the key |
 | `openrouter.rs` | The only code that talks to OpenRouter |
 | `write.rs` | Research, outline, draft, sources |
-| `check.rs` | Check, rewrite, review |
+| `check.rs` | Checks a section's facts and length, and fixes it |
+| `panel.rs` | The three reviewers, revision and `review.md` |
 | `app/src/main.rs` | The desktop app's commands (Tauri) |
 | `app/ui/app.js` | The app's screens |
-| `app/ui/essay.js` | Shows an essay with its sources and problems. It reads the format of `essay.md` and `review.md`, so change them together |
+| `app/ui/essay.js` | Shows an essay with its sources, problems and history. It reads the format of `essay.md`, `review.md` and `revisions.md`, so change them together |
 
 Everything is Rust. `src/` is a library. The command line and the desktop app are both thin layers over it.

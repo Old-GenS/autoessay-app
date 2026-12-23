@@ -34,6 +34,6 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
     cd app && npx @tauri-apps/cli@2 dev               # run the desktop app
     cargo run -- check                                # real calls, well under a cent
     cargo test --test planted_errors -- --ignored     # real: does the check catch errors? half a cent
-    cargo run -- write "topic" --words 500            # real essay, about 5 cents and 4 minutes
+    cargo run -- write "topic" --words 500            # real essay, about 20 cents and 20 minutes
 
 Real runs spend the user's credit. Use short essays, and only as many as you need.

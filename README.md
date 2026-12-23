@@ -1,10 +1,11 @@
 # autoessay
 
-Give it a topic. It researches the web, plans an argument, writes the essay, checks every section
-against its sources, and rewrites the weak ones. You get a Markdown essay with linked sources.
+Give it a topic. It researches the web, plans an argument, writes the essay and checks every section
+against its sources. Then an expert, a general reader and an editor review it, and it revises. You get
+a Markdown essay with linked sources.
 
-It uses AI models through [OpenRouter](https://openrouter.ai). A 500 to 900 word essay costs about
-5 cents and takes 3 to 5 minutes.
+It uses AI models through [OpenRouter](https://openrouter.ai). An 800 word essay costs about
+15 cents and takes 10 to 20 minutes, most of it reviewing and revising.
 
 ## The app
 
@@ -12,10 +13,15 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) to build it:
 
     cd app && npx @tauri-apps/cli@2 build
 
-The installer lands in `target/release/bundle/`. Open the app, paste an
+Then put it in Applications (quit it first if it is open):
+
+    ditto target/release/bundle/macos/Autoessay.app /Applications/Autoessay.app
+
+Open the app, paste an
 [OpenRouter key](https://openrouter.ai/keys) once, type a topic, and watch it write. In the finished
 essay, sources sit beside the section that uses them, and anything that failed its check is marked
-in yellow with the reason. **Save a copy** exports it as Markdown.
+in yellow with the reason. You see the real work as it
+happens: sources, plan, draft, reviews, changes and votes. It all stays with the finished essay. **Save a copy** exports it as Markdown.
 
 The app keeps its essays in `~/Library/Application Support/io.github.old-gens.autoessay/essays/` on a
 Mac. It uses the same key as the command line.
@@ -33,13 +39,14 @@ Without `--words` it aims for 1000. Each essay gets its own folder in `essays/`,
 | File | What it is |
 |---|---|
 | `essay.md` | The finished essay |
-| `review.md` | Scores for each section, and any problem still left |
+| `review.md` | What the three reviewers think of the finished essay, and any problem still left |
+| `revisions.md` | Every review, revision plan and vote along the way, and the cost |
 | `research.md` | The notes and every source found |
 | `outline.md` | The thesis and the plan |
-| `draft.md` | The sections before checking and rewriting |
+| `draft.md` | The first draft, before checks and revisions |
 
-Read `review.md` before you use an essay. A section can still have a problem after its rewrite, and
-that file says so.
+Read `review.md` before you use an essay. Reviewers always find something, and unsupported claims
+are listed there too.
 
 ## Where the key lives
 
@@ -53,7 +60,7 @@ In one private file, `~/.config/autoessay/env`, the same way agent-hive does it.
 | `No key yet` | Run `autoessay keys add` |
 | `error 401` | The key is wrong or was deleted. Make a new one and add it |
 | `error 402` | Add credits, or raise the key's limit |
-| `error 429` | Wait a minute and try again |
+| `error 429` | It already tried three times. Wait a few minutes and run it again |
 | `answered in the wrong format twice` | Run it again. Finished stages stay in the essay's folder |
 
 ## More

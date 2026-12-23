@@ -17,8 +17,8 @@
       <section id="key-view" class="form" hidden>
         <h1>Connect to OpenRouter</h1>
         <p>
-          Autoessay writes with AI models from OpenRouter. You pay OpenRouter directly, about 5 cents
-          an essay. <a href="https://openrouter.ai/keys">Get a key</a>, then paste it here.
+          Autoessay writes with AI models from OpenRouter. You pay OpenRouter directly, about 15
+          cents for a short essay. <a href="https://openrouter.ai/keys">Get a key</a>, then paste it here.
         </p>
         <form id="key-form">
           <label for="key">OpenRouter key</label>
@@ -38,11 +38,19 @@
             <button class="primary">Write essay</button>
           </div>
         </form>
-        <p>It takes 3 to 5 minutes and costs about 5 cents. Keep the app open until it finishes.</p>
+        <p>At 800 words it takes 10 to 20 minutes and costs about 15 cents. Longer essays take and cost more. Keep the app open until it finishes.</p>
       </section>
 
       <section id="run-view" hidden>
         <h1 id="run-topic"></h1>
+        <ol id="stages">
+          <li data-stage="Research">Research</li>
+          <li data-stage="Plan">Plan</li>
+          <li data-stage="Draft">Draft</li>
+          <li data-stage="Fact check">Fact check</li>
+          <li data-stage="Review and rewrite">Review and rewrite, up to twice</li>
+        </ol>
+        <p id="spent"></p>
         <ol id="steps" aria-live="polite"></ol>
         <p class="error" role="alert" hidden></p>
         <button id="retry" class="primary" hidden>Try again</button>
@@ -52,8 +60,13 @@
       <section id="read-view" hidden>
         <header>
           <p id="verdict"></p>
-          <button id="save">Save a copy</button>
+          <div>
+            <button id="notes" aria-pressed="false">Show review notes</button>
+            <button id="save">Save a copy</button>
+            <button id="finished" hidden>Back to the finished essay</button>
+          </div>
         </header>
+        <section id="history" aria-label="How this essay was made"></section>
         <p class="error" role="alert" hidden></p>
         <article id="essay"></article>
       </section>

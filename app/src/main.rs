@@ -22,7 +22,11 @@ static WRITING: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "lowercase", tag = "kind", content = "text")]
 enum Update {
+    Stage(&'static str),
+    /// Dollars so far.
+    Spent(f64),
     Step(String),
+    Work(String),
     Draft(String),
 }
 
@@ -36,6 +40,11 @@ struct Listed {
 struct Opened {
     essay: String,
     review: String,
+    /// Empty if the essay is from before there were reviewers.
+    revisions: String,
+    draft: String,
+    research: String,
+    outline: String,
 }
 
 /// Runs slow work off the window's thread, and turns an error into text the window can show.
@@ -101,7 +110,8 @@ async fn open_essay(app: AppHandle, id: String) -> Result<Opened, String> {
     background(move || {
         let folder = folder(&essays(&app)?, &id)?;
         let read = |name| fs::read_to_string(folder.join(name)).with_context(|| format!("Could not open {name}"));
-        Ok(Opened { essay: read("essay.md")?, review: read("review.md")? })
+        let revisions = if folder.join("revisions.md").exists() { read("revisions.md")? } else { String::new() };
+        Ok(Opened { essay: read("essay.md")?, review: read("review.md")?, revisions, draft: read("draft.md")?, research: read("research.md")?, outline: read("outline.md")? })
     })
     .await
 }
@@ -118,15 +128,19 @@ async fn write(app: AppHandle, topic: String, words: usize, updates: Channel<Upd
         ensure!((100..=10_000).contains(&words), "The length has to be between 100 and 10,000 words.");
         let (key, _) = find_key()?.context("Add your OpenRouter key first.")?;
         let folder = essay_folder(&essays(&app)?, topic);
+        let client = OpenRouter::new(&key)?;
         let show = |progress: Progress| {
             let update = match progress {
+                Progress::Stage(name) => Update::Stage(name),
                 Progress::Step(text) => Update::Step(text.into()),
+                Progress::Work(text) => Update::Work(text.into()),
                 Progress::Draft(text) => Update::Draft(text.into()),
             };
             // If the window is gone there is no one to tell. The essay is still saved.
             let _ = updates.send(update);
+            let _ = updates.send(Update::Spent(client.spent()));
         };
-        write_essay(&OpenRouter::new(&key)?, topic, words, &folder, &show)?;
+        write_essay(&client, topic, words, &folder, &show)?;
         Ok(folder.file_name().context("The essay has no folder")?.to_string_lossy().into_owned())
     })
     .await;

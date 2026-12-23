@@ -1,11 +1,14 @@
 //! The only code that talks to OpenRouter.
 
 use std::sync::Mutex;
+use std::thread::sleep;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 
+/// A run makes dozens of calls, so one dropped connection must not end it.
+const TRIES: u32 = 3;
 const BASE_URL: &str = "https://openrouter.ai/api/v1";
 
 /// Sends one request (path, JSON body) and returns the HTTP status and the reply's text.
@@ -14,6 +17,8 @@ type Send = Box<dyn Fn(&str, Option<&Value>) -> Result<(u16, String)> + std::mar
 pub struct OpenRouter {
     send: Send,
     spent: Mutex<f64>,
+    /// How long to wait before trying again. Doubles each time.
+    pause: Duration,
 }
 
 #[derive(Debug)]
@@ -43,10 +48,10 @@ impl OpenRouter {
     pub fn new(key: &str) -> Result<Self> {
         let http = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(600))
+            .timeout(Duration::from_secs(300))
             .build()?;
         let key = key.to_string();
-        Ok(Self::with(move |path, body| {
+        let client = Self::with(move |path, body| {
             let url = format!("{BASE_URL}{path}");
             let request = match body {
                 Some(body) => http.post(url).json(body),
@@ -56,14 +61,15 @@ impl OpenRouter {
             let status = reply.status().as_u16();
             let text = reply.text().context("The connection to OpenRouter dropped mid-answer")?;
             Ok((status, text))
-        }))
+        });
+        Ok(Self { pause: Duration::from_secs(10), ..client })
     }
 
     /// A client with its own way of sending, so tests need no network.
     pub fn with(
         send: impl Fn(&str, Option<&Value>) -> Result<(u16, String)> + std::marker::Send + Sync + 'static,
     ) -> Self {
-        Self { send: Box::new(send), spent: Mutex::new(0.0) }
+        Self { send: Box::new(send), spent: Mutex::new(0.0), pause: Duration::ZERO }
     }
 
     /// Dollars spent through this client, including answers that were thrown away.
@@ -96,10 +102,6 @@ impl OpenRouter {
         *self.spent.lock().unwrap() += reply["usage"]["cost"].as_f64().unwrap_or(0.0);
 
         let choice = &reply["choices"][0];
-        // A model can fail part way through, and that arrives with HTTP 200.
-        if choice["error"].is_object() {
-            return Err(explain(&choice["error"]));
-        }
         let model = ask.model;
         let reason = choice["finish_reason"].as_str().unwrap_or("none given");
         let text = choice["message"]["content"].as_str().unwrap_or_default();
@@ -115,7 +117,7 @@ impl OpenRouter {
             let cited = &note["url_citation"];
             let Some(url) = cited["url"].as_str() else { continue };
             if !sources.iter().any(|source| source.url == url) {
-                let title = cited["title"].as_str().unwrap_or(url);
+                let title = cited["title"].as_str().filter(|title| !title.trim().is_empty()).unwrap_or(url);
                 let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
                 sources.push(Source { url: url.to_string(), title });
             }
@@ -144,17 +146,33 @@ impl OpenRouter {
         })
     }
 
+    /// Tries again if the trouble is likely to pass: a dropped connection, a rate limit or a server error.
     fn call(&self, path: &str, body: Option<&Value>) -> Result<Value> {
-        let (status, text) = (self.send)(path, body)?;
+        for tried in 1.. {
+            match self.call_once(path, body) {
+                Err((_, true)) if tried < TRIES => sleep(self.pause * 2u32.pow(tried - 1)),
+                done => return done.map_err(|(error, _)| error),
+            }
+        }
+        unreachable!()
+    }
+
+    /// An error comes with whether it is worth trying again.
+    fn call_once(&self, path: &str, body: Option<&Value>) -> Result<Value, (anyhow::Error, bool)> {
+        let passing = |code: i64| code == 408 || code == 429 || code >= 500;
+        let (status, text) = (self.send)(path, body).map_err(|error| (error, true))?;
         let start: String = text.chars().take(300).collect();
         let Ok(reply) = serde_json::from_str::<Value>(&text) else {
-            bail!("OpenRouter answered HTTP {status}, not JSON: {start}");
+            return Err((anyhow!("OpenRouter answered HTTP {status}, not JSON: {start}"), passing(status.into())));
         };
-        if reply["error"].is_object() {
-            return Err(explain(&reply["error"]));
+        // A model can fail part way through, and that arrives with HTTP 200 inside the choice.
+        for error in [&reply["error"], &reply["choices"][0]["error"]] {
+            if error.is_object() {
+                return Err((explain(error), passing(error["code"].as_i64().unwrap_or(0))));
+            }
         }
         if status >= 400 {
-            bail!("OpenRouter answered HTTP {status}: {start}");
+            return Err((anyhow!("OpenRouter answered HTTP {status}: {start}"), passing(status.into())));
         }
         Ok(reply)
     }
@@ -214,6 +232,30 @@ mod tests {
         ] {
             let error = hello(status, reply).unwrap_err().to_string();
             assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn passing_trouble_is_tried_again_but_a_bad_key_is_not() {
+        for (first, expected_tries) in [
+            (None, 2),
+            (Some((429, r#"{"error": {"code": 429, "message": "Slow down"}}"#)), 2),
+            (Some((200, r#"{"choices": [{"error": {"code": 502, "message": "Died"}}]}"#)), 2),
+            (Some((401, r#"{"error": {"code": 401, "message": "User not found."}}"#)), 1),
+        ] {
+            let tries = std::sync::Arc::new(Mutex::new(0));
+            let counted = tries.clone();
+            let client = OpenRouter::with(move |_, _| {
+                *counted.lock().unwrap() += 1;
+                match (*counted.lock().unwrap(), first) {
+                    (1, None) => bail!("connection reset"),
+                    (1, Some((status, reply))) => Ok((status, reply.to_string())),
+                    _ => Ok((200, r#"{"choices": [{"message": {"content": "Hi"}}]}"#.to_string())),
+                }
+            });
+            let answer = client.ask(Ask { model: "m/x", prompt: "Hello", ..Ask::default() });
+            assert_eq!(answer.is_ok(), expected_tries == 2);
+            assert_eq!(*tries.lock().unwrap(), expected_tries);
         }
     }
 

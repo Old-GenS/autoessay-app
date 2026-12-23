@@ -49,6 +49,11 @@ h1 { font-size: 24px; line-height: 1.25; margin: 0 0 12px; }
 .row button { margin-left: auto; }
 
 #run-view { max-width: 680px; margin: 0 auto; }
+#stages { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+#stages li { padding: 4px 12px; border-radius: 6px; background: #f0f5f3; color: var(--soft); }
+#stages li.done { background: #d3e3dd; color: var(--ink); }
+#stages li.now { background: var(--pine); color: #fff; font-weight: 600; }
+#spent { color: var(--soft); margin: 0 0 14px; }
 #steps { list-style: none; margin: 0 0 24px; padding: 0; color: var(--soft); }
 #steps li { padding: 2px 0 2px 24px; position: relative; }
 #steps li::before { content: "✓"; position: absolute; left: 2px; color: var(--pine); }
@@ -56,11 +61,28 @@ h1 { font-size: 24px; line-height: 1.25; margin: 0 0 12px; }
 #steps li.now::before { content: ""; left: 3px; top: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--pine); animation: pulse 1.4s ease-in-out infinite; }
 #steps li.failed { color: var(--bad); }
 #steps li.failed::before { content: "✕"; color: var(--bad); }
+.work { margin: 6px 0 12px; padding: 10px 14px; max-height: 320px; overflow-y: auto; background: #f0f5f3; border-radius: 6px; color: var(--ink); font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
+#history .work { background: #fff; }
+.clock { font-weight: 400; color: var(--soft); font-variant-numeric: tabular-nums; }
+#steps li:not(.now) .clock { display: none; }
 @keyframes pulse { 50% { opacity: 0.25; } }
 
 #read-view { max-width: 1000px; margin: 0 auto; }
 #read-view header { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 28px; }
 #verdict { margin: 0; color: var(--soft); }
+#read-view header div { flex: none; display: flex; gap: 8px; }
+#history { background: #f0f5f3; border-radius: 8px; padding: 18px 22px; margin: 0 0 40px; }
+#history h2 { font-size: 15px; margin: 0 0 8px; }
+#history ol { margin: 0; padding-left: 20px; }
+#history ol > li { padding: 3px 0 3px 4px; }
+#history > p { margin: 8px 0 0; color: var(--soft); }
+#history summary { color: var(--pine); cursor: pointer; }
+#history details p { margin: 10px 0 4px; max-width: 80ch; }
+#history details ul { margin: 0 0 10px; padding-left: 18px; max-width: 80ch; color: var(--soft); }
+#history details li { padding: 2px 0; }
+button.link { border: 0; padding: 0; background: none; color: var(--pine); text-decoration: underline; }
+/* The first draft still has the research notes' own source numbers. */
+.first-draft sup { display: none; }
 
 /* The essay sits in the left column. Sources and failed checks sit beside the words they are about. */
 article { font: 18px/1.62 var(--serif); }
@@ -74,6 +96,8 @@ aside p.note { margin: 0 0 7px; color: var(--soft); display: -webkit-box; -webki
 aside p.note a { color: inherit; text-decoration-color: #b4c5bf; }
 aside p.note a:hover { color: var(--pine); }
 aside p.problem { margin: 0 0 10px; padding-left: 10px; border-left: 4px solid var(--flag); color: var(--ink); }
+aside p.advice { border-left-color: #b4c5bf; }
+article:not(.with-notes) .advice { display: none; }
 sup { font: 600 11px/1 system-ui, sans-serif; margin-left: 1px; }
 sup a { text-decoration: none; padding: 0 1px; }
 mark { background: var(--flag); color: inherit; padding: 1px 0; }

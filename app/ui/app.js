@@ -1,4 +1,4 @@
-import { readReview, render } from "./essay.js";
+import { readReview, render, renderHistory } from "./essay.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -50,23 +50,83 @@ function verdict(problems) {
   const others = problems.length - claims;
   const said = [];
   if (claims) said.push(`${count(claims, "claim isn’t", "claims aren’t")} backed by the research, marked in yellow.`);
-  if (others) said.push(`${count(others, "suggestion", "suggestions")} for better writing, beside the text.`);
-  return said.join(" ") || "Every section passed its check against the research.";
+  if (others) said.push(`${count(others, "thing", "things")} the reviewers would still improve.`);
+  return said.join(" ") || "Every claim passed its check against the research.";
+}
+
+/** The reviewers' notes and how the essay was made. On unless someone wants to read without them. */
+function showNotes(on) {
+  $("history").hidden = !on;
+  $("essay").classList.toggle("with-notes", on);
+  $("notes").textContent = on ? "Hide review notes" : "Show review notes";
+  $("notes").setAttribute("aria-pressed", on);
 }
 
 async function read(id) {
   try {
-    const { essay, review } = await invoke("open_essay", { id });
-    $("essay").replaceChildren(render(essay, review));
-    $("verdict").textContent = verdict([...readReview(review).values()].flat());
+    const opened = await invoke("open_essay", { id });
+    const showEssay = () => {
+      $("essay").replaceChildren(render(opened.essay, opened.review));
+      $("essay").classList.remove("first-draft");
+      $("verdict").textContent = verdict([...readReview(opened.review).values()].flat());
+      $("notes").hidden = $("save").hidden = false;
+      showNotes(true);
+      $("finished").hidden = true;
+    };
+    const showDraft = () => {
+      $("essay").replaceChildren(render(opened.draft));
+      $("essay").classList.add("first-draft");
+      $("verdict").textContent = "This is the first draft, before the checks, reviews and rewrites.";
+      $("history").hidden = $("notes").hidden = $("save").hidden = true;
+      $("finished").hidden = false;
+      $("finished").onclick = showEssay;
+    };
+    $("history").replaceChildren(...renderHistory(opened, showDraft));
+    showEssay();
     show("read-view");
     current = id;
     markList();
   } catch (error) {
     $("essay").replaceChildren();
+    $("history").replaceChildren();
     $("verdict").textContent = "";
     show("read-view", String(error));
   }
+}
+
+/** Marks the stages before this one done, and this one as running. */
+function stage(name) {
+  const all = [...$("stages").children];
+  const at = all.findIndex((item) => item.dataset.stage === name);
+  all.forEach((item, i) => {
+    item.className = i < at ? "done" : i === at ? "now" : "";
+    item.toggleAttribute("aria-current", i === at);
+  });
+}
+
+/** The real output of the step that is showing. */
+function work(text) {
+  const box = document.createElement("div");
+  box.className = "work";
+  box.textContent = text.trim();
+  $("steps").lastElementChild?.append(box);
+}
+
+let ticking;
+/** Counts the seconds on the running step, so a slow answer doesn't look like a dead app. */
+function tick(item) {
+  clearInterval(ticking);
+  if (!item) return;
+  const clock = document.createElement("span");
+  clock.className = "clock";
+  item.append(clock);
+  const began = Date.now();
+  const show = () => {
+    const s = Math.floor((Date.now() - began) / 1000);
+    clock.textContent = ` ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+  show();
+  ticking = setInterval(show, 1000);
 }
 
 function step(text) {
@@ -76,12 +136,15 @@ function step(text) {
   item.className = "now";
   item.textContent = text;
   $("steps").append(item);
+  tick(item);
 }
 
 async function write(topic, words) {
   running = topic;
   $("run-topic").textContent = topic;
   $("steps").replaceChildren();
+  stage("");
+  $("spent").textContent = "";
   $("draft").replaceChildren();
   $("retry").hidden = true;
   $("new").disabled = $("change-key").disabled = true;
@@ -91,6 +154,9 @@ async function write(topic, words) {
   const updates = new Channel();
   updates.onmessage = ({ kind, text }) => {
     if (kind === "step") step(text);
+    else if (kind === "work") work(text);
+    else if (kind === "stage") stage(text);
+    else if (kind === "spent") $("spent").textContent = `Spent so far: $${text.toFixed(2)}`;
     else $("draft").replaceChildren(render(text));
   };
   try {
@@ -108,6 +174,7 @@ async function write(topic, words) {
     $("retry").onclick = () => write(topic, words);
     show("run-view", String(error));
   } finally {
+    tick(null);
     $("new").disabled = $("change-key").disabled = false;
   }
 }
@@ -125,6 +192,12 @@ $("new-form").onsubmit = (event) => {
   const topic = $("topic").value.trim();
   if (topic) write(topic, $("words").valueAsNumber);
 };
+// Return starts the essay. Shift and Return makes a new line.
+$("topic").onkeydown = (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  $("new-form").requestSubmit();
+};
 $("key-form").onsubmit = async (event) => {
   event.preventDefault();
   const button = event.submitter ?? $("key-form").querySelector("button");
@@ -139,6 +212,7 @@ $("key-form").onsubmit = async (event) => {
     button.disabled = false;
   }
 };
+$("notes").onclick = () => showNotes($("history").hidden);
 $("save").onclick = async () => {
   try {
     if (await invoke("save_copy", { id: current })) $("verdict").textContent = "Copy saved.";

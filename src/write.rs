@@ -3,16 +3,46 @@
 use std::cmp::Reverse;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
 use regex::{Captures, Regex};
 use serde_json::{Value, json};
 
-use crate::check::{Review, improve, report};
+use crate::check::{Review, at_once, check_and_fix};
 use crate::openrouter::{Ask, OpenRouter, Source};
+use crate::panel::{Brief, Checked, Opinion, report, revise};
 use crate::{EDITOR, WRITER};
 
-pub const VOICE: &str = r#"You write clear, specific essays for a smart general reader. Plain words, active verbs, varied sentences. Make an argument and back it with evidence. No filler, no cliches, no "in conclusion", no lists. Every statistic, study or quote must come from the notes, followed by its source number exactly as the notes give it, like [2]. Never invent a fact or a source number."#;
+/// Goes with every request to write the last section.
+pub const ENDING: &str = "\n\nThis is the last section, so it has to end the essay. Give the final paragraph to that alone: \
+    answer the question the title raises, say what the argument adds up to and what it means for the reader. \
+    It has no citation, number, quote or new study in it, and it is not a list or a summary. Stop on your strongest sentence.";
+
+/// The writing rules. Every draft and rewrite gets them.
+pub const VOICE: &str = r#"You write clear, specific essays for a smart general reader who does not work in the field.
+
+Argument
+- Each section makes one claim that moves the essay forward. Give the evidence, then say in your own words what it means and why it matters. The thinking between the facts is the essay.
+- Use a few strong facts and explain them well. Never line up statistics or quotes one after another. At most two figures in a paragraph, rounded, and each needs a plain sense of how big it is.
+- Take objections seriously and answer them.
+
+Clarity
+- Say what a study did and found, not what it is called: "a 2025 study let software write the instructions, and it beat people three times out of four". Never name a paper, tool, method, test, dataset or model version unless most newspaper readers know it. Never explain a technical name when you can leave it out.
+- Leave out how something was measured unless the argument turns on it.
+- Make abstract points concrete. You may use an example you made up if it is clearly imagined ("Suppose you ask...").
+- Paraphrase by default. Quote only when the exact words matter.
+- Give years, not "recently" or "a year ago".
+
+Style
+- Plain words, active verbs, varied sentence lengths, paragraphs of two to six sentences that lead into each other. No lists.
+- Don't announce what you are about to say.
+- The essay's last paragraph has to land. Say in your own words what it all adds up to and what follows for the reader, paying off the title. No new study, number or quote there, and no list of what was already said.
+- No filler or stock phrases: "delve", "landscape", "it is important to note", "moreover", "in conclusion", "the data tells the story", "deserves a direct answer". No "it isn't X, it's Y" more than once in an essay. Few dashes.
+
+Facts
+- Every statistic, study or quote must come from the notes, followed by its source number exactly as the notes give it, like [2]. Never invent a fact or a source number.
+- When a number compares two things, say exactly which two."#;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Section {
@@ -30,11 +60,24 @@ struct Outline {
     sections: Vec<Section>,
 }
 
+/// Every run goes through these in order. The app's window lists them too (app/ui/index.html).
+pub const STAGES: [&str; 5] = ["Research", "Plan", "Draft", "Fact check", "Review and rewrite"];
+
 /// What is happening during a run, for the command line or the app window to show.
 pub enum Progress<'a> {
+    /// The next of [`STAGES`] has started.
+    Stage(&'static str),
     Step(&'a str),
+    /// What the current step produced: sources, a plan, a review, votes. Shown as it is.
+    Work(&'a str),
     /// The sections written so far, as Markdown.
     Draft(&'a str),
+}
+
+pub struct Finished {
+    pub essay: PathBuf,
+    pub reviews: Vec<Review>,
+    pub opinions: Vec<Opinion>,
 }
 
 /// A new folder name for an essay, inside `parent`.
@@ -51,20 +94,27 @@ pub fn write_essay(
     words: usize,
     folder: &Path,
     show: &dyn Fn(Progress),
-) -> Result<(PathBuf, Vec<Review>)> {
+) -> Result<Finished> {
+    let started = Instant::now();
     let step = |text: &str| show(Progress::Step(text));
+    let work = |text: &str| show(Progress::Work(text));
+    let stage = |n: usize| show(Progress::Stage(STAGES[n]));
     fs::create_dir_all(folder)?;
     let save = |name: &str, text: String| {
         let file = folder.join(name);
         fs::write(&file, text).with_context(|| format!("Could not save {}", file.display()))
     };
 
+    stage(0);
     step("Researching the web");
     let prompt = format!(
         "Research this essay topic by searching the web: {topic}\n\n\
-         Search from more than one angle, including the strongest case against. Then write notes: \
-         one specific fact, figure or argument per bullet, and end each bullet with the full URL \
-         of the page it came from in parentheses. Only use what the pages say."
+         Search from more than one angle, including the strongest case against. Look for the story as \
+         well as the studies: what happened, when and to whom. Then write notes: \
+         one specific fact, figure or argument per bullet, with its year, and end each bullet with \
+         the full URL of the page it came from in parentheses. Include real examples and the \
+         reasons behind the figures, not only the figures. When a number compares two things, name \
+         both. If two pages disagree, say so. Keep the 30 most useful bullets at most. Only use what the pages say."
     );
     let web_search = json!([{
         "type": "openrouter:web_search",
@@ -82,7 +132,9 @@ pub fn write_essay(
     }
     save("research.md", format!("{notes}\n\n## Sources\n\n{listing}"))?;
     step(&format!("Found {} sources", found.sources.len()));
+    work(&format!("{}\n\nNotes\n\n{notes}", listing.trim()));
 
+    stage(1);
     step("Planning the argument");
     let Outline { title, thesis, mut sections } = outline(client, topic, words, &notes)?;
     let plan: Vec<String> = sections
@@ -90,8 +142,10 @@ pub fn write_essay(
         .map(|s| format!("- {} ({} words): {}", s.heading, s.words, s.plan))
         .collect();
     let plan = plan.join("\n");
+    work(&format!("{title}\n\n{thesis}\n\n{plan}"));
     save("outline.md", format!("# {title}\n\n{thesis}\n\n{plan}\n"))?;
 
+    stage(2);
     for i in 0..sections.len() {
         let Section { heading, words, .. } = &sections[i];
         step(&format!("Writing section {} of {}: {heading}", i + 1, sections.len()));
@@ -103,35 +157,73 @@ pub fn write_essay(
             "Research notes:\n{notes}\n\nEssay: {title}\nThesis: {thesis}\nOutline:\n{plan}\n\n\
              Written so far:\n{so_far}\n\nWrite only the section \"{heading}\", about {words} words. \
              Continue from what is written, without repeating it. Return just the paragraphs, with \
-             no heading."
+             no heading.{}",
+            if i + 1 == sections.len() { ENDING } else { "" }
         );
         let ask = Ask { model: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
         sections[i].text = client.ask(ask)?.text.trim().to_string();
+        work(&sections[i].text);
         // Saved as it goes, with the research notes' own source numbers.
         let draft = join(&sections[..=i]);
         show(Progress::Draft(&draft));
         save("draft.md", draft)?;
     }
 
-    let checked = improve(client, &notes, &thesis, sections, &step)?;
-    save("review.md", report(&checked))?;
-    let (sections, reviews): (Vec<Section>, Vec<Review>) = checked.into_iter().unzip();
-    save("essay.md", format!("# {title}\n\n{}", finish_sources(&join(&sections), &found.sources)))?;
-    Ok((folder.join("essay.md"), reviews))
+    stage(3);
+    step("Checking every section against the research");
+    let essay = join(&sections);
+    let checked = at_once(sections, |section| check_and_fix(client, &notes, &thesis, &essay, section))?;
+    let results: Vec<String> = checked
+        .iter()
+        .map(|(section, review)| {
+            let fixed = if essay.contains(&section.text) { "" } else { " Rewritten to fix problems." };
+            let left = match review.problems() {
+                none if none.is_empty() => "Nothing wrong now.".to_string(),
+                some => format!("Still wrong:\n- {}", some.join("\n- ")),
+            };
+            format!("{}:{fixed} {left}", section.heading)
+        })
+        .collect();
+    work(&results.join("\n\n"));
+    let brief = Brief { title: title.clone(), thesis: &thesis, notes: &notes };
+    // Saved after each review, so a run that fails while revising still leaves its best essay.
+    let keep = |title: &str, essay: &Checked, opinions: &[Opinion]| {
+        save("review.md", report(essay, opinions))?;
+        let sections: Vec<Section> = essay.iter().map(|(section, _)| section.clone()).collect();
+        save("essay.md", format!("# {title}\n\n{}", finish_sources(&join(&sections), &found.sources)))
+    };
+    stage(4);
+    let log = folder.join("revisions.md");
+    let (checked, opinions) = revise(client, &brief, checked, &log, &keep, show)?;
+    let minutes = started.elapsed().as_secs().div_ceil(60).max(1);
+    let history = fs::read_to_string(&log)?;
+    save("revisions.md", format!("{history}\n## Cost\n\n${:.2}, {minutes} min\n", client.spent()))?;
+    let reviews = checked.into_iter().map(|(_, review)| review).collect();
+    Ok(Finished { essay: folder.join("essay.md"), reviews, opinions })
 }
 
-fn join(sections: &[Section]) -> String {
+pub(crate) fn join(sections: &[Section]) -> String {
     sections.iter().map(|s| format!("## {}\n\n{}\n\n", s.heading, s.text)).collect()
 }
 
 fn outline(client: &OpenRouter, topic: &str, words: usize, notes: &str) -> Result<Outline> {
+    // Short sections leave no room to explain anything.
+    let most = (words / 200).clamp(3, 8);
     let prompt = format!(
         r#"Topic: {topic}
 
 Research notes:
 {notes}
 
-Plan a {words}-word essay with one clear, arguable thesis. Use 3 to 6 sections that build on each other, open with something concrete, answer the strongest objection, and end on what follows from the argument. Section word counts must add up to {words}. In each plan, say which notes it uses.
+Plan a {words}-word essay with one clear, arguable thesis. Answer the topic as it was asked: if it asks how something changed, tell that story. Use 3 to {most} sections that build on each other, open with something concrete, answer the strongest objection, and give the last section room for a real ending: what it all adds up to, not one more study. The title must promise only what the essay delivers. Section word counts must add up to {words}.
+
+Be choosy. Most notes should be left out. For each section, plan:
+- the one claim it makes, and how it follows from the section before
+- the one or two strongest pieces of evidence for it per 150 words, with their source numbers, each used in only one section
+- what the evidence means, in plain words, and an example or comparison that makes it concrete
+- how to say it without the names of papers, tools, methods, tests or model versions
+A section needs an idea a reader could repeat to a friend. A list of findings is not one.
+Write for a curious reader, not a specialist: build on events, people and ideas, and let studies back them up. At most one or two studies per section. Draw on several sources instead of leaning on one. If notes contradict each other about a fact, leave that fact out.
 
 Reply with only this JSON: {{"title": "...", "thesis": "...", "sections": [{{"heading": "...", "plan": "...", "words": 100}}]}}"#
     );
@@ -155,7 +247,8 @@ Reply with only this JSON: {{"title": "...", "thesis": "...", "sections": [{{"he
 
 fn read_outline(reply: &Value) -> Result<Outline> {
     let string = |value: &Value, name: &str| {
-        value[name].as_str().map(str::to_string).with_context(|| format!("no {name}"))
+        let text = value[name].as_str().map(str::trim).filter(|text| !text.is_empty());
+        text.map(str::to_string).with_context(|| format!("no {name}"))
     };
     // Models like to put the plan's number and word count in the heading itself.
     let label = Regex::new(r"^\s*\d+[.)]\s*|\s*\(\d+ words\)\s*$").unwrap();
@@ -172,7 +265,7 @@ fn read_outline(reply: &Value) -> Result<Outline> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    ensure!(!sections.is_empty(), "no sections");
+    ensure!(sections.len() >= 3, "fewer than 3 sections");
     Ok(Outline { title: string(reply, "title")?, thesis: string(reply, "thesis")?, sections })
 }
 
@@ -272,14 +365,56 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_run_goes_through_every_stage_and_saves_its_history() {
+        let client = OpenRouter::with(|_, body| {
+            let body = body.unwrap();
+            let schema = &body["response_format"]["json_schema"]["schema"]["properties"];
+            let content = if body["tools"].is_array() {
+                "- Trees cool streets (https://a.example/x)".to_string()
+            } else if schema["thesis"].is_object() {
+                let section = json!({"heading": "Shade", "plan": "p", "words": 100});
+                json!({"title": "Trees", "thesis": "H", "sections": [section, section, section]}).to_string()
+            } else if schema["unsupported"].is_object() {
+                json!({"unsupported": []}).to_string()
+            } else if schema["score"].is_object() {
+                json!({"score": 9, "verdict": "Good\nstuff", "problems": []}).to_string()
+            } else {
+                format!("{}[1]", "word ".repeat(100))
+            };
+            let link = json!({"url_citation": {"url": "https://a.example/x", "title": "A page"}});
+            let message = json!({"content": content, "annotations": [link]});
+            Ok((200, json!({"choices": [{"message": message}], "usage": {"cost": 0.01}}).to_string()))
+        });
+        let folder = std::env::temp_dir().join(format!("autoessay-run-{}", std::process::id()));
+        let stages = std::cell::RefCell::new(Vec::new());
+        let show = |progress: Progress| {
+            if let Progress::Stage(name) = progress {
+                stages.borrow_mut().push(name);
+            }
+        };
+        write_essay(&client, "trees", 300, &folder, &show).unwrap();
+        assert_eq!(*stages.borrow(), STAGES);
+        let read = |name| fs::read_to_string(folder.join(name)).unwrap();
+        assert!(read("essay.md").ends_with("## Sources\n\n1. [A page](https://a.example/x)\n"));
+        assert!(read("review.md").contains("- Expert, 9/10: Good stuff\n"));
+        let history = read("revisions.md");
+        assert!(history.contains("Expert, 9/10: Good stuff\n") && history.ends_with("## Cost\n\n$0.11, 1 min\n"), "{history}");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn an_outline_is_cleaned_up_and_fits_the_length() {
         let reply = json!({"title": "T", "thesis": "H", "sections": [
             {"heading": "1. The money (300 words)", "plan": "p", "words": 300},
-            {"heading": "5 cities", "plan": "p", "words": 700}]});
+            {"heading": "5 cities", "plan": "p", "words": 600},
+            {"heading": "End", "plan": "p", "words": 100}]});
         let mut sections = read_outline(&reply).unwrap().sections;
         share_words(&mut sections, 500);
         let got: Vec<_> = sections.iter().map(|s| (s.heading.as_str(), s.words)).collect();
-        assert_eq!(got, [("The money", 150), ("5 cities", 350)]);
+        assert_eq!(got, [("The money", 150), ("5 cities", 300), ("End", 50)]);
+        let mut blank = reply.clone();
+        blank["sections"][1]["heading"] = json!(" ");
+        assert!(read_outline(&blank).is_err(), "a half-empty plan is refused");
         assert!(read_outline(&json!({"title": "T", "thesis": "H", "sections": []})).is_err());
     }
 }

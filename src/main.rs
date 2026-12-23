@@ -5,7 +5,8 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use autoessay::key::{find_key, keys_file, save_key};
 use autoessay::openrouter::{Ask, OpenRouter};
-use autoessay::write::{Progress, essay_folder, write_essay};
+use autoessay::panel::Opinion;
+use autoessay::write::{Finished, Progress, essay_folder, write_essay};
 use autoessay::{EDITOR, WRITER};
 use clap::{Parser, Subcommand};
 
@@ -100,16 +101,21 @@ fn write(topic: &str, words: usize) -> Result<()> {
     let (client, _) = connect()?;
     let folder = essay_folder(Path::new("essays"), topic);
     let show = |progress: Progress| {
-        if let Progress::Step(text) = progress {
-            println!("{text}...");
+        match progress {
+            Progress::Step(text) => println!("\n{text}..."),
+            Progress::Work(text) => println!("\n{text}"),
+            _ => {}
         }
     };
-    let (essay, reviews) = write_essay(&client, topic, words, &folder, &show).with_context(|| {
+    let Finished { essay, reviews, opinions } = write_essay(&client, topic, words, &folder, &show).with_context(|| {
         let (folder, spent) = (folder.display(), client.spent());
         format!("Anything finished so far is in {folder} (${spent:.4} spent)")
     })?;
     let total: usize = reviews.iter().map(|review| review.words).sum();
     println!("Done: {} ({total} words, ${:.4})", essay.display(), client.spent());
+    for Opinion { who, score, verdict, .. } in &opinions {
+        println!("{who}: {score}/10. {verdict}");
+    }
     let weak = reviews.iter().filter(|review| !review.problems().is_empty()).count();
     if weak > 0 {
         let claims: usize = reviews.iter().map(|review| review.unsupported.len()).sum();
