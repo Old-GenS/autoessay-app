@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 
 /// A run makes dozens of calls, so one dropped connection must not end it.
-const TRIES: u32 = 3;
+const TRIES: u32 = 5;
 const BASE_URL: &str = "https://openrouter.ai/api/v1";
 
 /// Sends one request (path, JSON body) and returns the HTTP status and the reply's text.
@@ -37,7 +37,8 @@ pub struct Answer {
 
 #[derive(Default)]
 pub struct Ask<'a> {
-    pub model: &'a str,
+    /// In order of preference. The next one is used when one is busy or down.
+    pub models: &'a [&'a str],
     pub system: Option<&'a str>,
     pub prompt: &'a str,
     pub tools: Option<Value>,
@@ -48,7 +49,7 @@ impl OpenRouter {
     pub fn new(key: &str) -> Result<Self> {
         let http = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(300))
+            .timeout(Duration::from_secs(600))
             .build()?;
         let key = key.to_string();
         let client = Self::with(move |path, body| {
@@ -88,7 +89,7 @@ impl OpenRouter {
             messages.push(json!({"role": "system", "content": system}));
         }
         messages.push(json!({"role": "user", "content": ask.prompt}));
-        let mut body = json!({"model": ask.model, "messages": messages});
+        let mut body = json!({"models": ask.models, "messages": messages});
         if let Some(tools) = ask.tools {
             body["tools"] = tools;
         }
@@ -102,7 +103,7 @@ impl OpenRouter {
         *self.spent.lock().unwrap() += reply["usage"]["cost"].as_f64().unwrap_or(0.0);
 
         let choice = &reply["choices"][0];
-        let model = ask.model;
+        let model = reply["model"].as_str().map_or_else(|| ask.models.join(" or "), str::to_string);
         let reason = choice["finish_reason"].as_str().unwrap_or("none given");
         let text = choice["message"]["content"].as_str().unwrap_or_default();
         if text.trim().is_empty() {
@@ -122,19 +123,18 @@ impl OpenRouter {
                 sources.push(Source { url: url.to_string(), title });
             }
         }
-        let model = reply["model"].as_str().unwrap_or(model).to_string();
         Ok(Answer { text: text.to_string(), model, sources })
     }
 
     /// Ask for JSON and return `read(reply)`. Some providers ignore the schema, so ask twice.
     pub fn ask_json<T>(
         &self,
-        model: &str,
+        models: &[&str],
         prompt: &str,
         schema: Value,
         read: impl Fn(&Value) -> Result<T>,
     ) -> Result<T> {
-        let ask = || self.ask(Ask { model, prompt, schema: Some(schema.clone()), ..Ask::default() });
+        let ask = || self.ask(Ask { models, prompt, schema: Some(schema.clone()), ..Ask::default() });
         let parse = |text: &str| read(&serde_json::from_str(text)?);
         if let Ok(value) = parse(&ask()?.text) {
             return Ok(value);
@@ -142,7 +142,7 @@ impl OpenRouter {
         let text = ask()?.text;
         parse(&text).with_context(|| {
             let start: String = text.chars().take(300).collect();
-            format!("{model} answered in the wrong format twice: {start}")
+            format!("{} answered in the wrong format twice: {start}", models.join(" or "))
         })
     }
 
@@ -196,14 +196,14 @@ mod tests {
     fn hello(status: u16, reply: &str) -> Result<Answer> {
         let reply = reply.to_string();
         OpenRouter::with(move |_, _| Ok((status, reply.clone())))
-            .ask(Ask { model: "m/x", prompt: "Hello", ..Ask::default() })
+            .ask(Ask { models: &["m/x"], prompt: "Hello", ..Ask::default() })
     }
 
     #[test]
     fn sends_the_documented_request_and_reads_the_answer() {
         let client = OpenRouter::with(|path, body| {
             assert_eq!(path, "/chat/completions");
-            let expected = json!({"model": "m/x", "messages": [
+            let expected = json!({"models": ["m/x"], "messages": [
                 {"role": "system", "content": "Be brief"}, {"role": "user", "content": "Hello"}]});
             assert_eq!(body, Some(&expected));
             let link = json!({"url_citation": {"url": "https://a.example", "title": "A\n  page"}});
@@ -211,7 +211,7 @@ mod tests {
             let reply = json!({"model": "m/x-1", "choices": [{"message": message}], "usage": {"cost": 0.1}});
             Ok((200, reply.to_string()))
         });
-        let ask = Ask { model: "m/x", system: Some("Be brief"), prompt: "Hello", ..Ask::default() };
+        let ask = Ask { models: &["m/x"], system: Some("Be brief"), prompt: "Hello", ..Ask::default() };
         let answer = client.ask(ask).unwrap();
         assert_eq!((answer.text.as_str(), answer.model.as_str()), ("Hi", "m/x-1"));
         assert_eq!(answer.sources.len(), 1);
@@ -253,7 +253,7 @@ mod tests {
                     _ => Ok((200, r#"{"choices": [{"message": {"content": "Hi"}}]}"#.to_string())),
                 }
             });
-            let answer = client.ask(Ask { model: "m/x", prompt: "Hello", ..Ask::default() });
+            let answer = client.ask(Ask { models: &["m/x"], prompt: "Hello", ..Ask::default() });
             assert_eq!(answer.is_ok(), expected_tries == 2);
             assert_eq!(*tries.lock().unwrap(), expected_tries);
         }
@@ -267,6 +267,6 @@ mod tests {
             Ok((200, json!({"choices": [{"message": {"content": text}}]}).to_string()))
         });
         let read = |reply: &Value| reply["a"].as_i64().context("no a");
-        assert_eq!(client.ask_json("m/x", "p", json!({}), read).unwrap(), 1);
+        assert_eq!(client.ask_json(&["m/x"], "p", json!({}), read).unwrap(), 1);
     }
 }

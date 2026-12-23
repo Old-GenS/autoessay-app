@@ -32,8 +32,9 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
     cargo test --workspace                            # offline
     cargo clippy --workspace --all-targets            # keep it clean
     cd app && npx @tauri-apps/cli@2 dev               # run the desktop app
-    cargo run -- check                                # real calls, well under a cent
-    cargo test --test planted_errors -- --ignored     # real: does the check catch errors? half a cent
-    cargo run -- write "topic" --words 500            # real essay, about 20 cents and 20 minutes
+    cargo run -- check                                # real calls to free models
+    cargo test --test planted_errors -- --ignored     # real, free: does the check catch errors?
+    cargo run -- write "topic" --words 500            # real essay, at most 0.3 cents for the search
 
-Real runs spend the user's credit. Use short essays, and only as many as you need.
+Every model must be a free one (its name ends in `:free`). Never spend the user's credit on a test
+without telling them the price and getting a yes.

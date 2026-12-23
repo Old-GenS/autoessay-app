@@ -154,7 +154,7 @@ Problems to fix:
 
 Rewrite the section to fix every problem. Correct an unsupported claim to match the notes, or cut it. Keep what already works, including its place in the argument, and don't repeat facts or points from the other sections. Aim for {words} words. Return just the paragraphs, with no heading."#
     );
-    let ask = Ask { model: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
+    let ask = Ask { models: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
     Ok(client.ask(ask)?.text.trim().to_string())
 }
 
@@ -206,7 +206,7 @@ mod tests {
         let seen = prompts.clone();
         let client = OpenRouter::with(move |_, body| {
             let body = body.unwrap();
-            let content = if body["model"] == EDITOR {
+            let content = if body["models"] == json!(EDITOR) {
                 reviews.lock().unwrap().remove(0).to_string()
             } else {
                 seen.lock().unwrap().push(body["messages"][1]["content"].to_string());

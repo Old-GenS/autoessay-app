@@ -374,7 +374,7 @@ Keep what already works. Make it lead on from the section before and into the on
             changes = changes.join("\n- "),
             ending = if section + 1 == sections.len() { ENDING } else { "" },
         );
-        let ask = Ask { model: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
+        let ask = Ask { models: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
         sections[*section].text = client.ask(ask)?.text.trim().to_string();
     }
 

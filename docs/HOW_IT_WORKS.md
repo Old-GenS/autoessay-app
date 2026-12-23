@@ -10,8 +10,9 @@
 | Revise | Both | See below. Up to 2 rounds |
 | Finish | None | Citations are renumbered in reading order and unused sources are dropped |
 
-The writer is `deepseek/deepseek-v4.1-flash` and the editor is `xiaomi/mimo-v2.6-pro`. They are set
-at the top of `src/lib.rs`. They are different models so that nothing grades its own work.
+The writer and the editor are short lists of free models, set in `src/lib.rs`. When the first one is
+busy, OpenRouter uses the next. The two lists share no model, so nothing grades its own work.
+The web search is the only thing that costs money: a tenth of a cent each, three at most.
 
 The rules for good writing are `VOICE` in `src/write.rs`. Every draft and rewrite gets them.
 

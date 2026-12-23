@@ -118,9 +118,10 @@ pub fn write_essay(
     );
     let web_search = json!([{
         "type": "openrouter:web_search",
-        "parameters": {"max_results": 5, "max_uses": 3, "max_total_results": 15},
+        // The cheapest search OpenRouter has: a tenth of a cent each.
+        "parameters": {"engine": "parallel", "mode": "turbo", "max_results": 5, "max_uses": 3, "max_total_results": 15},
     }]);
-    let ask = Ask { model: EDITOR, prompt: &prompt, tools: Some(web_search), ..Ask::default() };
+    let ask = Ask { models: EDITOR, prompt: &prompt, tools: Some(web_search), ..Ask::default() };
     let found = client.ask(ask)?;
     if found.sources.is_empty() {
         bail!("The web search returned no sources, so there is nothing to cite.");
@@ -160,7 +161,7 @@ pub fn write_essay(
              no heading.{}",
             if i + 1 == sections.len() { ENDING } else { "" }
         );
-        let ask = Ask { model: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
+        let ask = Ask { models: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
         sections[i].text = client.ask(ask)?.text.trim().to_string();
         work(&sections[i].text);
         // Saved as it goes, with the research notes' own source numbers.

@@ -88,9 +88,9 @@ fn check() -> Result<()> {
         None => "no key limit".to_string(),
     };
     println!("2. Key accepted by OpenRouter ({left})");
-    for (step, job, model) in [(3, "Writer", WRITER), (4, "Editor", EDITOR)] {
+    for (step, job, models) in [(3, "Writer", WRITER), (4, "Editor", EDITOR)] {
         let prompt = "In one short sentence, say why city trees matter.";
-        let answer = client.ask(Ask { model, prompt, ..Ask::default() })?;
+        let answer = client.ask(Ask { models, prompt, ..Ask::default() })?;
         println!("{step}. {job} {} answered: {}", answer.model, answer.text.trim());
     }
     println!("Everything works. (${:.6})", client.spent());

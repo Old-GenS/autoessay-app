@@ -4,8 +4,9 @@ Give it a topic. It researches the web, plans an argument, writes the essay and 
 against its sources. Then an expert, a general reader and an editor review it, and it revises. You get
 a Markdown essay with linked sources.
 
-It uses AI models through [OpenRouter](https://openrouter.ai). An 800 word essay costs about
-15 cents and takes 10 to 20 minutes, most of it reviewing and revising.
+It uses AI models through [OpenRouter](https://openrouter.ai). The models are free ones.
+Only the web search costs money: at most 0.3 cents an essay. Free models are often busy, so 800 words
+takes about 30 minutes, sometimes more. Their providers may keep what you send them, so leave private things out of a topic.
 
 ## The app
 
@@ -60,7 +61,7 @@ In one private file, `~/.config/autoessay/env`, the same way agent-hive does it.
 | `No key yet` | Run `autoessay keys add` |
 | `error 401` | The key is wrong or was deleted. Make a new one and add it |
 | `error 402` | Add credits, or raise the key's limit |
-| `error 429` | It already tried three times. Wait a few minutes and run it again |
+| `error 429` | Every free model in the list was busy, or you used up the free requests for the day (50, or 1,000 once you have bought $10 of credit). Try again later |
 | `answered in the wrong format twice` | Run it again. Finished stages stay in the essay's folder |
 
 ## More
