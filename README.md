@@ -4,9 +4,12 @@ Give it a topic. It researches the web, plans an argument, writes the essay and 
 against its sources. Then an expert, a general reader and an editor review it, and it revises. You get
 a Markdown essay with linked sources.
 
-It uses AI models through [OpenRouter](https://openrouter.ai). The models are free ones.
-Only the web search costs money: at most 0.3 cents an essay. Free models are often busy, so 800 words
-takes about 30 minutes, sometimes more. Their providers may keep what you send them, so leave private things out of a topic.
+It uses AI models through [OpenRouter](https://openrouter.ai), free ones unless you pick others. The app
+lists every model that can do the job, with prices. The command line has `--writer` and `--reviewer`.
+
+With free models only the web search costs money: at most 0.3 cents an essay. They are often busy, so
+800 words takes about 30 minutes, sometimes more. Their providers may keep what you send them, so leave
+private things out of a topic.
 
 ## The app
 
@@ -19,7 +22,7 @@ Then put it in Applications (quit it first if it is open):
     ditto target/release/bundle/macos/Autoessay.app /Applications/Autoessay.app
 
 Open the app, paste an
-[OpenRouter key](https://openrouter.ai/keys) once, type a topic, and watch it write. In the finished
+[OpenRouter key](https://openrouter.ai/keys) once, type a topic, pick the models if you want to, and watch it write. In the finished
 essay, sources sit beside the section that uses them, and anything that failed its check is marked
 in yellow with the reason. You see the real work as it
 happens: sources, plan, draft, reviews, changes and votes. It all stays with the finished essay. **Save a copy** exports it as Markdown.

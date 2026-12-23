@@ -7,7 +7,6 @@ use autoessay::key::{find_key, keys_file, save_key};
 use autoessay::openrouter::{Ask, OpenRouter};
 use autoessay::panel::Opinion;
 use autoessay::write::{Finished, Progress, essay_folder, write_essay};
-use autoessay::{EDITOR, WRITER};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -31,6 +30,12 @@ enum Command {
         topic: String,
         #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u32).range(100..=10_000))]
         words: u32,
+        /// The OpenRouter model that writes, like deepseek/deepseek-v4.1-flash. Free ones if left out
+        #[arg(long)]
+        writer: Option<String>,
+        /// The OpenRouter model that researches, checks and reviews. Free ones if left out
+        #[arg(long)]
+        reviewer: Option<String>,
     },
 }
 
@@ -44,7 +49,7 @@ fn main() -> ExitCode {
     let done = match Cli::parse().command {
         Command::Keys { action: Keys::Add } => add_key(),
         Command::Check => check(),
-        Command::Write { topic, words } => write(&topic, words as usize),
+        Command::Write { topic, words, writer, reviewer } => write(&topic, words as usize, writer, reviewer),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -88,7 +93,7 @@ fn check() -> Result<()> {
         None => "no key limit".to_string(),
     };
     println!("2. Key accepted by OpenRouter ({left})");
-    for (step, job, models) in [(3, "Writer", WRITER), (4, "Editor", EDITOR)] {
+    for (step, job, models) in [(3, "Writer", &client.writer), (4, "Editor", &client.editor)] {
         let prompt = "In one short sentence, say why city trees matter.";
         let answer = client.ask(Ask { models, prompt, ..Ask::default() })?;
         println!("{step}. {job} {} answered: {}", answer.model, answer.text.trim());
@@ -97,8 +102,8 @@ fn check() -> Result<()> {
     Ok(())
 }
 
-fn write(topic: &str, words: usize) -> Result<()> {
-    let (client, _) = connect()?;
+fn write(topic: &str, words: usize, writer: Option<String>, reviewer: Option<String>) -> Result<()> {
+    let client = connect()?.0.choose(writer, reviewer)?;
     let folder = essay_folder(Path::new("essays"), topic);
     let show = |progress: Progress| {
         match progress {

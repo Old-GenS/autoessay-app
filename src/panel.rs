@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use crate::check::{Review, at_once, check_and_fix};
 use crate::openrouter::{Ask, OpenRouter};
 use crate::write::{ENDING, Progress, Section, VOICE, join};
-use crate::{EDITOR, WRITER};
 
 const MAX_ROUNDS: usize = 2;
 /// Out of 10. Revising stops when every reviewer gives at least this.
@@ -239,7 +238,7 @@ Reply with only this JSON: {{"score": 6, "verdict": "...", "problems": [{{"secti
             "verdict": text,
             "problems": {"type": "array", "items": problem},
         }));
-        client.ask_json(EDITOR, &prompt, schema, |reply| {
+        client.ask_json(&client.editor, &prompt, schema, |reply| {
             let score = reply["score"].as_i64().context("no score")?;
             ensure!((1..=10).contains(&score), "the score is not between 1 and 10");
             let problems = reply["problems"].as_array().context("no problems list")?;
@@ -317,7 +316,7 @@ Reply with only this JSON: {{"title": "...", "sections": [{{"heading": "exact he
     let changes = json!({"type": "array", "items": {"type": "string"}});
     let section = object(json!({"heading": {"type": "string"}, "new_heading": {"type": "string"}, "changes": changes}));
     let schema = object(json!({"title": {"type": "string"}, "sections": {"type": "array", "items": section}}));
-    client.ask_json(EDITOR, &prompt, schema, |reply| {
+    client.ask_json(&client.editor, &prompt, schema, |reply| {
         // One list per section, in the essay's order, even if the reply splits or shuffles them.
         let sections = essay.iter().enumerate();
         let mut plan: Vec<Change> = sections
@@ -374,7 +373,7 @@ Keep what already works. Make it lead on from the section before and into the on
             changes = changes.join("\n- "),
             ending = if section + 1 == sections.len() { ENDING } else { "" },
         );
-        let ask = Ask { models: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
+        let ask = Ask { models: &client.writer, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
         sections[*section].text = client.ask(ask)?.text.trim().to_string();
     }
 
@@ -431,7 +430,7 @@ Reply with only this JSON: {{"why": "one sentence", "better": "A"}}"#,
             "why": {"type": "string"},
             "better": {"type": "string", "enum": ["A", "B"]},
         }));
-        client.ask_json(EDITOR, &prompt, schema, |reply| {
+        client.ask_json(&client.editor, &prompt, schema, |reply| {
             let better = string(reply, "better")?;
             ensure!(better == "A" || better == "B", "the vote is not A or B");
             // The log says "new" and "old", so say which letter was which.

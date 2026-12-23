@@ -4,8 +4,11 @@ use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use serde::Serialize;
 use serde_json::{Value, json};
+
+use crate::{EDITOR, WRITER};
 
 /// A run makes dozens of calls, so one dropped connection must not end it.
 const TRIES: u32 = 5;
@@ -15,6 +18,10 @@ const BASE_URL: &str = "https://openrouter.ai/api/v1";
 type Send = Box<dyn Fn(&str, Option<&Value>) -> Result<(u16, String)> + std::marker::Send + Sync>;
 
 pub struct OpenRouter {
+    /// The models that write, in order of preference.
+    pub writer: Vec<String>,
+    /// The models that research, plan, check and review.
+    pub editor: Vec<String>,
     send: Send,
     spent: Mutex<f64>,
     /// How long to wait before trying again. Doubles each time.
@@ -35,10 +42,21 @@ pub struct Answer {
     pub sources: Vec<Source>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    /// Dollars for a million tokens in and out.
+    pub input: f64,
+    pub output: f64,
+    /// Whether it can search and fill in forms, which the editor's work needs.
+    pub can_edit: bool,
+}
+
 #[derive(Default)]
 pub struct Ask<'a> {
     /// In order of preference. The next one is used when one is busy or down.
-    pub models: &'a [&'a str],
+    pub models: &'a [String],
     pub system: Option<&'a str>,
     pub prompt: &'a str,
     pub tools: Option<Value>,
@@ -70,7 +88,35 @@ impl OpenRouter {
     pub fn with(
         send: impl Fn(&str, Option<&Value>) -> Result<(u16, String)> + std::marker::Send + Sync + 'static,
     ) -> Self {
-        Self { send: Box::new(send), spent: Mutex::new(0.0), pause: Duration::ZERO }
+        let list = |models: &[&str]| models.iter().map(|id| id.to_string()).collect();
+        Self { writer: list(WRITER), editor: list(EDITOR), send: Box::new(send), spent: Mutex::new(0.0), pause: Duration::ZERO }
+    }
+
+    /// Use the models the person picked. Without a pick, the free ones stay.
+    pub fn choose(mut self, writer: Option<String>, editor: Option<String>) -> Result<Self> {
+        // The free and the paid version of a model are the same model.
+        let same = |a: &str, b: &str| a.trim_end_matches(":free") == b.trim_end_matches(":free");
+        if let (Some(writer), Some(editor)) = (&writer, &editor) {
+            ensure!(!same(writer, editor), "Pick two different models, so the reviewer doesn't grade its own writing.");
+        }
+        if let Some(id) = writer {
+            self.editor.retain(|other| !same(other, &id));
+            self.writer = vec![id];
+        }
+        if let Some(id) = editor {
+            self.writer.retain(|other| !same(other, &id));
+            self.editor = vec![id];
+        }
+        Ok(self)
+    }
+
+    /// Every model on OpenRouter that can write an essay, cheapest first.
+    pub fn models(&self) -> Result<Vec<Model>> {
+        let reply = self.call("/models", None)?;
+        let mut models: Vec<Model> =
+            reply["data"].as_array().context("OpenRouter sent no model list")?.iter().filter_map(read_model).collect();
+        models.sort_by(|a, b| a.output.total_cmp(&b.output).then_with(|| a.name.cmp(&b.name)));
+        Ok(models)
     }
 
     /// Dollars spent through this client, including answers that were thrown away.
@@ -129,7 +175,7 @@ impl OpenRouter {
     /// Ask for JSON and return `read(reply)`. Some providers ignore the schema, so ask twice.
     pub fn ask_json<T>(
         &self,
-        models: &[&str],
+        models: &[String],
         prompt: &str,
         schema: Value,
         read: impl Fn(&Value) -> Result<T>,
@@ -178,6 +224,21 @@ impl OpenRouter {
     }
 }
 
+/// None for models that make something other than text, and for routers, which pick a model themselves
+/// and so have no price and could pick the same one twice.
+fn read_model(model: &Value) -> Option<Model> {
+    let price = |kind: &str| model["pricing"][kind].as_str()?.parse::<f64>().ok().map(|price| price * 1e6);
+    let (input, output) = (price("prompt")?, price("completion")?);
+    let id = model["id"].as_str()?;
+    let only_text = model["architecture"]["output_modalities"] == json!(["text"]);
+    if !only_text || input < 0.0 || output < 0.0 || id.starts_with("openrouter/") {
+        return None;
+    }
+    let can = |what: &str| model["supported_parameters"].as_array().is_some_and(|all| all.contains(&json!(what)));
+    let can_edit = can("tools") && can("structured_outputs");
+    Some(Model { id: id.into(), name: model["name"].as_str().unwrap_or(id).into(), input, output, can_edit })
+}
+
 fn explain(error: &Value) -> anyhow::Error {
     let message = error["message"].as_str().unwrap_or("no message");
     let advice = match error["code"].as_i64() {
@@ -196,7 +257,7 @@ mod tests {
     fn hello(status: u16, reply: &str) -> Result<Answer> {
         let reply = reply.to_string();
         OpenRouter::with(move |_, _| Ok((status, reply.clone())))
-            .ask(Ask { models: &["m/x"], prompt: "Hello", ..Ask::default() })
+            .ask(Ask { models: &["m/x".into()], prompt: "Hello", ..Ask::default() })
     }
 
     #[test]
@@ -211,12 +272,39 @@ mod tests {
             let reply = json!({"model": "m/x-1", "choices": [{"message": message}], "usage": {"cost": 0.1}});
             Ok((200, reply.to_string()))
         });
-        let ask = Ask { models: &["m/x"], system: Some("Be brief"), prompt: "Hello", ..Ask::default() };
+        let ask = Ask { models: &["m/x".into()], system: Some("Be brief"), prompt: "Hello", ..Ask::default() };
         let answer = client.ask(ask).unwrap();
         assert_eq!((answer.text.as_str(), answer.model.as_str()), ("Hi", "m/x-1"));
         assert_eq!(answer.sources.len(), 1);
         assert_eq!(answer.sources[0].title, "A page");
         assert_eq!(client.spent(), 0.1);
+    }
+
+    #[test]
+    fn picked_models_are_used_and_never_grade_themselves() {
+        let client = || OpenRouter::with(|_, _| bail!("no calls"));
+        let id = |id: &str| Some(id.to_string());
+        let picked = client().choose(id("a/b"), None).unwrap();
+        assert_eq!((picked.writer, picked.editor), (vec!["a/b".to_string()], client().editor));
+        let picked = client().choose(id(EDITOR[0].trim_end_matches(":free")), None).unwrap();
+        assert_eq!(picked.editor, EDITOR[1..]);
+        assert!(client().choose(id("a/b"), id("a/b:free")).is_err());
+    }
+
+    #[test]
+    fn the_model_list_has_prices_and_leaves_out_what_cannot_write() {
+        let model = |id: &str, price: &str, makes: &str, can: Value| {
+            json!({"id": id, "name": id, "pricing": {"prompt": price, "completion": price},
+                "architecture": {"output_modalities": [makes]}, "supported_parameters": can})
+        };
+        let list = json!({"data": [
+            model("a/paid", "0.000002", "text", json!(["tools", "structured_outputs"])),
+            model("b/free:free", "0", "text", json!(["tools"])),
+            model("c/music", "0", "audio", json!([])),
+            model("openrouter/auto", "-1", "text", json!([]))]});
+        let models = OpenRouter::with(move |_, _| Ok((200, list.to_string()))).models().unwrap();
+        let got: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.output, m.can_edit)).collect();
+        assert_eq!(got, [("b/free:free", 0.0, false), ("a/paid", 2.0, true)]);
     }
 
     #[test]
@@ -253,7 +341,7 @@ mod tests {
                     _ => Ok((200, r#"{"choices": [{"message": {"content": "Hi"}}]}"#.to_string())),
                 }
             });
-            let answer = client.ask(Ask { models: &["m/x"], prompt: "Hello", ..Ask::default() });
+            let answer = client.ask(Ask { models: &["m/x".into()], prompt: "Hello", ..Ask::default() });
             assert_eq!(answer.is_ok(), expected_tries == 2);
             assert_eq!(*tries.lock().unwrap(), expected_tries);
         }
@@ -267,6 +355,6 @@ mod tests {
             Ok((200, json!({"choices": [{"message": {"content": text}}]}).to_string()))
         });
         let read = |reply: &Value| reply["a"].as_i64().context("no a");
-        assert_eq!(client.ask_json(&["m/x"], "p", json!({}), read).unwrap(), 1);
+        assert_eq!(client.ask_json(&["m/x".into()], "p", json!({}), read).unwrap(), 1);
     }
 }

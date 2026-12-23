@@ -36,5 +36,5 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
     cargo test --test planted_errors -- --ignored     # real, free: does the check catch errors?
     cargo run -- write "topic" --words 500            # real essay, at most 0.3 cents for the search
 
-Every model must be a free one (its name ends in `:free`). Never spend the user's credit on a test
+The default models must be free ones (names ending in `:free`). Never spend the user's credit on a test
 without telling them the price and getting a yes.

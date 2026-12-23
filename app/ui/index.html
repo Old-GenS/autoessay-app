@@ -17,8 +17,8 @@
       <section id="key-view" class="form" hidden>
         <h1>Connect to OpenRouter</h1>
         <p>
-          Autoessay writes with AI models from OpenRouter. The models are free, and the web
-          search costs less than a cent an essay. <a href="https://openrouter.ai/keys">Get a key</a>, then paste it here.
+          Autoessay writes with AI models from OpenRouter. It starts with free
+          models, and the web search costs less than a cent an essay. <a href="https://openrouter.ai/keys">Get a key</a>, then paste it here.
         </p>
         <form id="key-form">
           <label for="key">OpenRouter key</label>
@@ -37,8 +37,15 @@
             <input id="words" type="number" min="100" max="10000" step="50" value="800" required />
             <button class="primary">Write essay</button>
           </div>
+          <div class="models">
+            <label for="writer">Writer</label>
+            <select id="writer"><option value="">Free models (automatic)</option></select>
+            <label for="reviewer">Researcher and reviewer</label>
+            <select id="reviewer"><option value="">Free models (automatic)</option></select>
+          </div>
         </form>
-        <p>The models are free. The web search costs less than a cent. Free models are slower: an 800 word essay takes about 30 minutes, more when they are busy. Keep the app open until it finishes.</p>
+        <p class="error" role="alert" hidden></p>
+        <p id="price"></p>
       </section>
 
       <section id="run-view" hidden>

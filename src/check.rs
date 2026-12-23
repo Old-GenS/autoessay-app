@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 
 use crate::openrouter::{Ask, OpenRouter};
 use crate::write::{Section, VOICE};
-use crate::{EDITOR, WRITER};
 
 /// A section may miss its word count by this much.
 const LENGTH_SLACK: f64 = 0.15;
@@ -94,7 +93,7 @@ These need no source, so don't list them: the author's own reasoning and opinion
 
 Reply with only this JSON: {{"unsupported": [{{"claim": "exact words from the section", "why": "..."}}]}}"#
     );
-    client.ask_json(EDITOR, &prompt, schema(), |reply| {
+    client.ask_json(&client.editor, &prompt, schema(), |reply| {
         let string = |value: &Value| value.as_str().map(str::to_string).context("missing text");
         let claims = reply["unsupported"].as_array().context("no unsupported list")?;
         Ok(Review {
@@ -154,7 +153,7 @@ Problems to fix:
 
 Rewrite the section to fix every problem. Correct an unsupported claim to match the notes, or cut it. Keep what already works, including its place in the argument, and don't repeat facts or points from the other sections. Aim for {words} words. Return just the paragraphs, with no heading."#
     );
-    let ask = Ask { models: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
+    let ask = Ask { models: &client.writer, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
     Ok(client.ask(ask)?.text.trim().to_string())
 }
 
@@ -191,6 +190,7 @@ pub fn at_once<T: Send, R: Send>(items: Vec<T>, job: impl Fn(T) -> Result<R> + S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::EDITOR;
     use std::sync::{Arc, Mutex};
 
     fn review(unsupported: &[&str]) -> Value {

@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use crate::check::{Review, at_once, check_and_fix};
 use crate::openrouter::{Ask, OpenRouter, Source};
 use crate::panel::{Brief, Checked, Opinion, report, revise};
-use crate::{EDITOR, WRITER};
 
 /// Goes with every request to write the last section.
 pub const ENDING: &str = "\n\nThis is the last section, so it has to end the essay. Give the final paragraph to that alone: \
@@ -121,7 +120,7 @@ pub fn write_essay(
         // The cheapest search OpenRouter has: a tenth of a cent each.
         "parameters": {"engine": "parallel", "mode": "turbo", "max_results": 5, "max_uses": 3, "max_total_results": 15},
     }]);
-    let ask = Ask { models: EDITOR, prompt: &prompt, tools: Some(web_search), ..Ask::default() };
+    let ask = Ask { models: &client.editor, prompt: &prompt, tools: Some(web_search), ..Ask::default() };
     let found = client.ask(ask)?;
     if found.sources.is_empty() {
         bail!("The web search returned no sources, so there is nothing to cite.");
@@ -161,7 +160,7 @@ pub fn write_essay(
              no heading.{}",
             if i + 1 == sections.len() { ENDING } else { "" }
         );
-        let ask = Ask { models: WRITER, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
+        let ask = Ask { models: &client.writer, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
         sections[i].text = client.ask(ask)?.text.trim().to_string();
         work(&sections[i].text);
         // Saved as it goes, with the research notes' own source numbers.
@@ -241,7 +240,7 @@ Reply with only this JSON: {{"title": "...", "thesis": "...", "sections": [{{"he
         "required": ["title", "thesis", "sections"],
         "additionalProperties": false,
     });
-    let mut outline = client.ask_json(EDITOR, &prompt, schema, read_outline)?;
+    let mut outline = client.ask_json(&client.editor, &prompt, schema, read_outline)?;
     share_words(&mut outline.sections, words);
     Ok(outline)
 }

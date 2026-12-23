@@ -48,6 +48,9 @@ h1 { font-size: 24px; line-height: 1.25; margin: 0 0 12px; }
 .row input { width: 96px; }
 .row button { margin-left: auto; }
 
+.models { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 12px; margin: 0 0 22px; }
+.models select { min-width: 0; width: 100%; font: inherit; color: inherit; padding: 7px 10px; border: 1px solid #b4c5bf; border-radius: 6px; background: #fff; }
+
 #run-view { max-width: 680px; margin: 0 auto; }
 #stages { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 #stages li { padding: 4px 12px; border-radius: 6px; background: #f0f5f3; color: var(--soft); }

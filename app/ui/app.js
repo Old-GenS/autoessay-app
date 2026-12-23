@@ -139,7 +139,40 @@ function step(text) {
   tick(item);
 }
 
-async function write(topic, words) {
+const pickers = ["writer", "reviewer"];
+
+/** Says what the picked models cost. */
+function showPrice() {
+  const paid = pickers.some((id) => $(id).selectedOptions[0].dataset.paid);
+  $("price").textContent = paid
+    ? "Paid models use your OpenRouter credit. Prices are for a million tokens in and out, and one essay uses many. Keep the app open until it finishes."
+    : "These models are free. The web search costs less than a cent. An 800 word essay takes about 30 minutes, more when free models are busy. Keep the app open until it finishes.";
+}
+
+/** Fills both pickers with every model OpenRouter has right now, free ones first. */
+async function loadModels() {
+  const models = await invoke("list_models");
+  for (const id of pickers) {
+    const usable = models.filter((model) => id === "writer" || model.can_edit);
+    for (const [label, paid] of [["Free", false], ["Paid", true]]) {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      for (const { id: value, name, input, output } of usable) {
+        if (input + output > 0 !== paid) continue;
+        const option = new Option(paid ? `${name}: $${input.toFixed(2)} in, $${output.toFixed(2)} out` : name, value);
+        if (paid) option.dataset.paid = "yes";
+        group.append(option);
+      }
+      $(id).append(group);
+    }
+    // Keep the last choice, if OpenRouter still has that model.
+    $(id).value = localStorage.getItem(id) ?? "";
+    if ($(id).selectedIndex < 0) $(id).value = "";
+  }
+  showPrice();
+}
+
+async function write(topic, words, writer, reviewer) {
   running = topic;
   $("run-topic").textContent = topic;
   $("steps").replaceChildren();
@@ -160,7 +193,7 @@ async function write(topic, words) {
     else $("draft").replaceChildren(render(text));
   };
   try {
-    const id = await invoke("write", { topic, words, updates });
+    const id = await invoke("write", { topic, words, writer, reviewer, updates });
     running = null;
     $("topic").value = "";
     await refreshList();
@@ -171,7 +204,7 @@ async function write(topic, words) {
     await refreshList();
     $("steps").querySelector(".now")?.classList.replace("now", "failed");
     $("retry").hidden = false;
-    $("retry").onclick = () => write(topic, words);
+    $("retry").onclick = () => write(topic, words, writer, reviewer);
     show("run-view", String(error));
   } finally {
     tick(null);
@@ -190,8 +223,14 @@ $("change-key").onclick = () => {
 $("new-form").onsubmit = (event) => {
   event.preventDefault();
   const topic = $("topic").value.trim();
-  if (topic) write(topic, $("words").valueAsNumber);
+  if (topic) write(topic, $("words").valueAsNumber, $("writer").value || null, $("reviewer").value || null);
 };
+for (const id of pickers) {
+  $(id).onchange = () => {
+    localStorage.setItem(id, $(id).value);
+    showPrice();
+  };
+}
 // Return starts the essay. Shift and Return makes a new line.
 $("topic").onkeydown = (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -228,6 +267,14 @@ document.addEventListener("click", (event) => {
   invoke("open_link", { url: link.href });
 });
 
+showPrice();
 refreshList();
 if (await invoke("has_key")) $("new").click();
 else $("change-key").click();
+try {
+  await loadModels();
+} catch (error) {
+  const box = $("new-view").querySelector(".error");
+  box.textContent = `Couldn’t load the model list, so only the free automatic choice is here. ${error}`;
+  box.hidden = false;
+}

@@ -11,16 +11,45 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
    and problems marked, and save a copy.
 5. **Reader panel.** An expert, a general reader and an editor review the whole essay, and it is
    revised for up to two rounds. A new version is kept only if most of them prefer it.
+6. **Choose the models.** The app lists every model on OpenRouter that can do the job, with prices.
+   Free models are the default. Tested with fake answers through the whole app, not yet with a real
+   essay from picked models.
 
-## Next
+## Compared with the first autoessay
 
-6. **Styles and audience level**: academic, magazine, technical, personal essay and policy brief.
+The first app (`Old-GenS/autoessay`, branch `desktop-app`) set the flow. None of its code is used here.
+
+| Its flow | Here |
+|---|---|
+| Web research with sources | Yes |
+| Writer and evaluator are different models | Yes |
+| Pick models from OpenRouter's list | Yes: writer and reviewer. It had one per stage |
+| Outline | Yes |
+| Outline reviewed, and redone if weak | **No** |
+| Sections drafted one at a time | Yes |
+| Every claim checked against the research | Yes, with one rewrite |
+| Each section scored for accuracy, coherence, style and sources, and rewritten until it passes | **No.** Three reviewers score the whole essay, for up to two rewrites |
+| Expert, general reader and editor panel | Yes, and here their notes are used to rewrite |
+| Five writing styles: academic, magazine, technical, personal essay, policy brief | **No** |
+| Reader level, from general to expert | **No** |
+| Notes for the writer | **No** |
+| Stop a run | **No** |
+| Edit a section, or rewrite it with your own notes | **No** |
+| Sources checked in Crossref | **No** |
+| Second judge, readability figures, prompt suggestions | **No** |
+| Save as Markdown | Yes. It also had a web page and PDF |
+
+## Next, in this order
+
+7. **Style, reader level and notes for the writer.**
+8. **Outline review** before any writing.
+9. **Stop a run.**
+10. **Edit a section, or rewrite it with your notes.**
 
 ## Later
 
-7. **Checking against the original pages**, not only the notes.
-8. **PDF and ePub export.**
-9. **Your own style**, from samples of your writing or a short survey.
-
+- **Checking against the original pages**, not only the notes, and Crossref.
+- **PDF and ePub export.**
+- **Your own style**, from samples of your writing or a short survey.
 - **Installers other people can open.** Macs block unsigned apps, so this needs an Apple Developer
   account. Windows and Linux builds haven't been tried.

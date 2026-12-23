@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail, ensure};
 use autoessay::key::{find_key, keys_file, save_key};
-use autoessay::openrouter::OpenRouter;
+use autoessay::openrouter::{Model, OpenRouter};
 use autoessay::write::{Progress, essay_folder, write_essay};
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -116,9 +116,22 @@ async fn open_essay(app: AppHandle, id: String) -> Result<Opened, String> {
     .await
 }
 
+/// OpenRouter's current models, for the pickers. Needs no key.
+#[tauri::command]
+async fn list_models() -> Result<Vec<Model>, String> {
+    background(|| OpenRouter::new("")?.models()).await
+}
+
 /// Write an essay, sending progress as it goes. Returns the new essay's id.
 #[tauri::command]
-async fn write(app: AppHandle, topic: String, words: usize, updates: Channel<Update>) -> Result<String, String> {
+async fn write(
+    app: AppHandle,
+    topic: String,
+    words: usize,
+    writer: Option<String>,
+    reviewer: Option<String>,
+    updates: Channel<Update>,
+) -> Result<String, String> {
     if WRITING.swap(true, Ordering::SeqCst) {
         return Err("An essay is already being written.".into());
     }
@@ -127,8 +140,8 @@ async fn write(app: AppHandle, topic: String, words: usize, updates: Channel<Upd
         ensure!(!topic.is_empty(), "Type a topic first.");
         ensure!((100..=10_000).contains(&words), "The length has to be between 100 and 10,000 words.");
         let (key, _) = find_key()?.context("Add your OpenRouter key first.")?;
+        let client = OpenRouter::new(&key)?.choose(writer, reviewer)?;
         let folder = essay_folder(&essays(&app)?, topic);
-        let client = OpenRouter::new(&key)?;
         let show = |progress: Progress| {
             let update = match progress {
                 Progress::Stage(name) => Update::Stage(name),
@@ -178,7 +191,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            has_key, add_key, list_essays, open_essay, write, save_copy, open_link
+            has_key, add_key, list_essays, open_essay, list_models, write, save_copy, open_link
         ])
         .run(tauri::generate_context!())
         .expect("the app could not start");
