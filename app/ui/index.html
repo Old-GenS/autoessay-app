@@ -32,12 +32,23 @@
         <form id="new-form">
           <label for="topic" class="ask">What should the essay be about?</label>
           <textarea id="topic" rows="3" maxlength="1000" required></textarea>
-          <div class="row">
-            <label for="words">Length in words</label>
-            <input id="words" type="number" min="100" max="10000" step="50" value="800" required />
-            <button class="primary">Write essay</button>
-          </div>
-          <div class="models">
+          <div class="options">
+            <label for="style">Style</label>
+            <select id="style">
+              <option value="magazine">Magazine</option>
+              <option value="academic">Academic</option>
+              <option value="technical">Technical</option>
+              <option value="personal-essay">Personal essay</option>
+              <option value="policy-brief">Policy brief</option>
+            </select>
+            <label for="reader">Reader</label>
+            <select id="reader">
+              <option value="general">New to the subject</option>
+              <option value="informed">Knows the basics</option>
+              <option value="expert">Works in the field</option>
+            </select>
+            <label for="wishes">Notes for the writer</label>
+            <textarea id="wishes" rows="3" maxlength="4000" placeholder="Optional. What to focus on, what to leave out, or your own experience."></textarea>
             <label for="writer">Writer</label>
             <select id="writer">
               <option value="" data-paid="yes">DeepSeek V4.1 Flash 1214 (default)</option>
@@ -48,6 +59,11 @@
               <option value="" data-paid="yes">MiMo V2.6 Flash (default)</option>
               <option value="free">Free models (automatic)</option>
             </select>
+          </div>
+          <div class="row">
+            <label for="words">Length in words</label>
+            <input id="words" type="number" min="100" max="10000" step="50" value="800" required />
+            <button class="primary">Write essay</button>
           </div>
         </form>
         <p class="error" role="alert" hidden></p>

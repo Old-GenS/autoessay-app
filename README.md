@@ -23,7 +23,9 @@ Then put it in Applications (quit it first if it is open):
     ditto target/release/bundle/macos/Autoessay.app /Applications/Autoessay.app
 
 Open the app, paste an
-[OpenRouter key](https://openrouter.ai/keys) once, type a topic, pick the models if you want to, and watch it write. In the finished
+[OpenRouter key](https://openrouter.ai/keys) once, type a topic, and watch it write. You can also pick a style
+(magazine, academic, technical, personal essay or policy brief), who it is for, the models, and add notes
+for the writer: what to focus on, what to leave out, or your own experience. In the finished
 essay, sources sit beside the section that uses them, and anything that failed its check is marked
 in yellow with the reason. You see the real work as it
 happens: sources, plan, draft, reviews, changes and votes. It all stays with the finished essay. **Save a copy** exports it as Markdown.
@@ -39,7 +41,8 @@ Mac. It uses the same key as the command line.
 
     autoessay write "Should cities make public transport free" --words 800
 
-Without `--words` it aims for 1000. Each essay gets its own folder in `essays/`, inside the folder you run it from:
+Without `--words` it aims for 1000. `--style`, `--reader` and `--notes` do the same as in the app, and
+`autoessay write --help` lists the choices. Each essay gets its own folder in `essays/`, inside the folder you run it from:
 
 | File | What it is |
 |---|---|

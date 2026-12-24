@@ -12,36 +12,12 @@ use serde_json::{Value, json};
 use crate::check::{Review, at_once, check_and_fix};
 use crate::openrouter::{Ask, OpenRouter, Source};
 use crate::panel::{Brief, Checked, Opinion, report, revise};
+use crate::request::Request;
 
 /// Goes with every request to write the last section.
 pub const ENDING: &str = "\n\nThis is the last section, so it has to end the essay. Give the final paragraph to that alone: \
     answer the question the title raises, say what the argument adds up to and what it means for the reader. \
     It has no citation, number, quote or new study in it, and it is not a list or a summary. Stop on your strongest sentence.";
-
-/// The writing rules. Every draft and rewrite gets them.
-pub const VOICE: &str = r#"You write clear, specific essays for a smart general reader who does not work in the field.
-
-Argument
-- Each section makes one claim that moves the essay forward. Give the evidence, then say in your own words what it means and why it matters. The thinking between the facts is the essay.
-- Use a few strong facts and explain them well. Never line up statistics or quotes one after another. At most two figures in a paragraph, rounded, and each needs a plain sense of how big it is.
-- Take objections seriously and answer them.
-
-Clarity
-- Say what a study did and found, not what it is called: "a 2025 study let software write the instructions, and it beat people three times out of four". Never name a paper, tool, method, test, dataset or model version unless most newspaper readers know it. Never explain a technical name when you can leave it out.
-- Leave out how something was measured unless the argument turns on it.
-- Make abstract points concrete. You may use an example you made up if it is clearly imagined ("Suppose you ask...").
-- Paraphrase by default. Quote only when the exact words matter.
-- Give years, not "recently" or "a year ago".
-
-Style
-- Plain words, active verbs, varied sentence lengths, paragraphs of two to six sentences that lead into each other. No lists.
-- Don't announce what you are about to say.
-- The essay's last paragraph has to land. Say in your own words what it all adds up to and what follows for the reader, paying off the title. No new study, number or quote there, and no list of what was already said.
-- No filler or stock phrases: "delve", "landscape", "it is important to note", "moreover", "in conclusion", "the data tells the story", "deserves a direct answer". No "it isn't X, it's Y" more than once in an essay. Few dashes.
-
-Facts
-- Every statistic, study or quote must come from the notes, followed by its source number exactly as the notes give it, like [2]. Never invent a fact or a source number.
-- When a number compares two things, say exactly which two."#;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Section {
@@ -89,12 +65,12 @@ pub fn essay_folder(parent: &Path, topic: &str) -> PathBuf {
 /// Write the essay into `folder`, saving each stage as it finishes.
 pub fn write_essay(
     client: &OpenRouter,
-    topic: &str,
-    words: usize,
+    request: &Request,
     folder: &Path,
     show: &dyn Fn(Progress),
 ) -> Result<Finished> {
     let started = Instant::now();
+    let voice = request.voice();
     let step = |text: &str| show(Progress::Step(text));
     let work = |text: &str| show(Progress::Work(text));
     let stage = |n: usize| show(Progress::Stage(STAGES[n]));
@@ -107,13 +83,17 @@ pub fn write_essay(
     stage(0);
     step("Researching the web");
     let prompt = format!(
-        "Research this essay topic by searching the web: {topic}\n\n\
+        "Research this essay topic by searching the web: {topic}{wishes}\n\n\
+         The research is for {what}. \
          Search from more than one angle, including the strongest case against. Look for the story as \
          well as the studies: what happened, when and to whom. Then write notes: \
          one specific fact, figure or argument per bullet, with its year, and end each bullet with \
          the full URL of the page it came from in parentheses. Include real examples and the \
          reasons behind the figures, not only the figures. When a number compares two things, name \
-         both. If two pages disagree, say so. Keep the 30 most useful bullets at most. Only use what the pages say."
+         both. If two pages disagree, say so. Keep the 30 most useful bullets at most. Only use what the pages say.",
+        topic = request.topic,
+        wishes = request.wishes(),
+        what = request.what(),
     );
     let web_search = json!([{
         "type": "openrouter:web_search",
@@ -136,7 +116,7 @@ pub fn write_essay(
 
     stage(1);
     step("Planning the argument");
-    let Outline { title, thesis, mut sections } = outline(client, topic, words, &notes)?;
+    let Outline { title, thesis, mut sections } = outline(client, request, &notes)?;
     let plan: Vec<String> = sections
         .iter()
         .map(|s| format!("- {} ({} words): {}", s.heading, s.words, s.plan))
@@ -160,7 +140,7 @@ pub fn write_essay(
              no heading.{}",
             if i + 1 == sections.len() { ENDING } else { "" }
         );
-        let ask = Ask { models: &client.writer, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
+        let ask = Ask { models: &client.writer, system: Some(&voice), prompt: &prompt, ..Ask::default() };
         sections[i].text = client.ask(ask)?.text.trim().to_string();
         work(&sections[i].text);
         // Saved as it goes, with the research notes' own source numbers.
@@ -172,7 +152,7 @@ pub fn write_essay(
     stage(3);
     step("Checking every section against the research");
     let essay = join(&sections);
-    let checked = at_once(sections, |section| check_and_fix(client, &notes, &thesis, &essay, section))?;
+    let checked = at_once(sections, |section| check_and_fix(client, request, &notes, &thesis, &essay, section))?;
     let results: Vec<String> = checked
         .iter()
         .map(|(section, review)| {
@@ -185,7 +165,7 @@ pub fn write_essay(
         })
         .collect();
     work(&results.join("\n\n"));
-    let brief = Brief { title: title.clone(), thesis: &thesis, notes: &notes };
+    let brief = Brief { request, title: title.clone(), thesis: &thesis, notes: &notes };
     // Saved after each review, so a run that fails while revising still leaves its best essay.
     let keep = |title: &str, essay: &Checked, opinions: &[Opinion]| {
         save("review.md", report(essay, opinions))?;
@@ -206,26 +186,33 @@ pub(crate) fn join(sections: &[Section]) -> String {
     sections.iter().map(|s| format!("## {}\n\n{}\n\n", s.heading, s.text)).collect()
 }
 
-fn outline(client: &OpenRouter, topic: &str, words: usize, notes: &str) -> Result<Outline> {
+fn outline(client: &OpenRouter, request: &Request, notes: &str) -> Result<Outline> {
+    let words = request.words;
+    let (naming, audience) = request.reader.planning();
     // Short sections leave no room to explain anything.
     let most = (words / 200).clamp(3, 8);
     let prompt = format!(
-        r#"Topic: {topic}
+        r#"Topic: {topic}{style}{wishes}
 
 Research notes:
 {notes}
 
-Plan a {words}-word essay with one clear, arguable thesis. Answer the topic as it was asked: if it asks how something changed, tell that story. Use 3 to {most} sections that build on each other, open with something concrete, answer the strongest objection, and give the last section room for a real ending: what it all adds up to, not one more study. The title must promise only what the essay delivers. Section word counts must add up to {words}.
+Plan {what}, {words} words long, with one clear, arguable thesis. Answer the topic as it was asked: if it asks how something changed, tell that story. Use 3 to {most} sections that build on each other, {opening}, answer the strongest objection, and give the last section room for a real ending: what it all adds up to, not one more study. The title must promise only what the essay delivers. Section word counts must add up to {words}.
 
 Be choosy. Most notes should be left out. For each section, plan:
 - the one claim it makes, and how it follows from the section before
 - the one or two strongest pieces of evidence for it per 150 words, with their source numbers, each used in only one section
 - what the evidence means, in plain words, and an example or comparison that makes it concrete
-- how to say it without the names of papers, tools, methods, tests or model versions
+- {naming}
 A section needs an idea a reader could repeat to a friend. A list of findings is not one.
-Write for a curious reader, not a specialist: build on events, people and ideas, and let studies back them up. At most one or two studies per section. Draw on several sources instead of leaning on one. If notes contradict each other about a fact, leave that fact out.
+{audience} Draw on several sources instead of leaning on one. If notes contradict each other about a fact, leave that fact out.
 
-Reply with only this JSON: {{"title": "...", "thesis": "...", "sections": [{{"heading": "...", "plan": "...", "words": 100}}]}}"#
+Reply with only this JSON: {{"title": "...", "thesis": "...", "sections": [{{"heading": "...", "plan": "...", "words": 100}}]}}"#,
+        topic = request.topic,
+        style = request.style_rules(),
+        wishes = request.wishes(),
+        what = request.what(),
+        opening = request.style.opening(),
     );
     let text = json!({"type": "string"});
     let section = json!({
@@ -333,6 +320,7 @@ fn finish_sources(body: &str, sources: &[Source]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::request::{Reader, Style};
 
     fn sources(urls: &[&str]) -> Vec<Source> {
         let source = |url: &&str| Source { url: url.to_string(), title: format!("T{}", url.len()) };
@@ -366,8 +354,11 @@ mod tests {
 
     #[test]
     fn a_whole_run_goes_through_every_stage_and_saves_its_history() {
-        let client = OpenRouter::with(|_, body| {
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        let client = OpenRouter::with(move |_, body| {
             let body = body.unwrap();
+            seen.lock().unwrap().push(body["messages"].to_string());
             let schema = &body["response_format"]["json_schema"]["schema"]["properties"];
             let content = if body["tools"].is_array() {
                 "- Trees cool streets (https://a.example/x)".to_string()
@@ -392,7 +383,18 @@ mod tests {
                 stages.borrow_mut().push(name);
             }
         };
-        write_essay(&client, "trees", 300, &folder, &show).unwrap();
+        let request = Request {
+            topic: "trees".into(),
+            words: 300,
+            style: Style::PolicyBrief,
+            reader: Reader::Expert,
+            notes: "I plant trees in Leeds".into(),
+        };
+        write_essay(&client, &request, &folder, &show).unwrap();
+        for prompt in asked.lock().unwrap().iter() {
+            assert!(prompt.contains("I plant trees in Leeds"), "a step never saw the notes: {prompt}");
+            assert!(!prompt.contains("general reader"), "a step got the wrong reader: {prompt}");
+        }
         assert_eq!(*stages.borrow(), STAGES);
         let read = |name| fs::read_to_string(folder.join(name)).unwrap();
         assert!(read("essay.md").ends_with("## Sources\n\n1. [A page](https://a.example/x)\n"));

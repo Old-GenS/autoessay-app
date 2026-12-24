@@ -172,9 +172,10 @@ async function loadModels() {
   showPrice();
 }
 
-async function write(topic, words, writer, reviewer) {
-  running = topic;
-  $("run-topic").textContent = topic;
+/** `essay` is everything chosen on the New essay screen. */
+async function write(essay) {
+  running = essay.topic;
+  $("run-topic").textContent = essay.topic;
   $("steps").replaceChildren();
   stage("");
   $("spent").textContent = "";
@@ -193,9 +194,9 @@ async function write(topic, words, writer, reviewer) {
     else $("draft").replaceChildren(render(text));
   };
   try {
-    const id = await invoke("write", { topic, words, writer, reviewer, updates });
+    const id = await invoke("write", { ...essay, updates });
     running = null;
-    $("topic").value = "";
+    $("topic").value = $("wishes").value = "";
     await refreshList();
     // Don't pull someone away from an essay they went to read meanwhile.
     if (!$("run-view").hidden) await read(id);
@@ -204,7 +205,7 @@ async function write(topic, words, writer, reviewer) {
     await refreshList();
     $("steps").querySelector(".now")?.classList.replace("now", "failed");
     $("retry").hidden = false;
-    $("retry").onclick = () => write(topic, words, writer, reviewer);
+    $("retry").onclick = () => write(essay);
     show("run-view", String(error));
   } finally {
     tick(null);
@@ -223,7 +224,16 @@ $("change-key").onclick = () => {
 $("new-form").onsubmit = (event) => {
   event.preventDefault();
   const topic = $("topic").value.trim();
-  if (topic) write(topic, $("words").valueAsNumber, $("writer").value || null, $("reviewer").value || null);
+  if (!topic) return;
+  write({
+    topic,
+    words: $("words").valueAsNumber,
+    style: $("style").value,
+    reader: $("reader").value,
+    notes: $("wishes").value,
+    writer: $("writer").value || null,
+    reviewer: $("reviewer").value || null,
+  });
 };
 for (const id of pickers) {
   $(id).onchange = () => {

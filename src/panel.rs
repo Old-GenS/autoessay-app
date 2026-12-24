@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 
 use crate::check::{Review, at_once, check_and_fix};
 use crate::openrouter::{Ask, OpenRouter};
-use crate::write::{ENDING, Progress, Section, VOICE, join};
+use crate::request::Request;
+use crate::write::{ENDING, Progress, Section, join};
 
 const MAX_ROUNDS: usize = 2;
 /// Out of 10. Revising stops when every reviewer gives at least this.
@@ -22,36 +23,34 @@ struct Reviewer {
     sees_notes: bool,
 }
 
-const REVIEWERS: [Reviewer; 3] = [
-    Reviewer {
-        name: "Expert",
-        job: "You are an expert in this essay's subject. Judge whether the argument would survive your \
-              peers: does each conclusion follow from its evidence, do comparisons compare what the essay \
-              says they do, is anything important missing, oversimplified or out of date, and is the \
-              strongest objection really answered? Watch for leaning on one source.",
-        sees_notes: true,
-    },
-    Reviewer {
-        name: "General reader",
-        job: "You are a curious, busy reader who knows nothing about this field. Judge whether you \
-              understood it, cared and kept reading: which terms or names lost you, where were you given \
-              facts without being told why they matter, where did you get bored, and what did you need an \
-              example for?",
-        sees_notes: false,
-    },
-    Reviewer {
-        name: "Editor",
-        job: "You are a demanding magazine editor. Judge the craft: does the opening earn attention, does \
-              each section build on the one before, does it repeat a fact or point, does every sentence \
-              earn its place, does it sound like a person thinking or like a list of facts and stock \
-              phrases, and does the ending land?",
-        sees_notes: false,
-    },
-];
+/// The expert, the person the essay is for, and an editor.
+fn reviewers(request: &Request) -> [Reviewer; 3] {
+    let (name, job) = request.reader.reviewer();
+    [
+        Reviewer {
+            name: "Expert",
+            job: "You are an expert in this essay's subject. Judge whether the argument would survive your \
+                  peers: does each conclusion follow from its evidence, do comparisons compare what the essay \
+                  says they do, is anything important missing, oversimplified or out of date, and is the \
+                  strongest objection really answered? Watch for leaning on one source.",
+            sees_notes: true,
+        },
+        Reviewer { name, job, sees_notes: false },
+        Reviewer {
+            name: "Editor",
+            job: "You are a demanding editor. Judge the craft: does the opening earn attention, does \
+                  each section build on the one before, does it repeat a fact or point, does every sentence \
+                  earn its place, does it sound like a person thinking or like a list of facts and stock \
+                  phrases, and does the ending land?",
+            sees_notes: false,
+        },
+    ]
+}
 
 /// What every step needs to know about the essay.
 #[derive(Clone)]
 pub struct Brief<'a> {
+    pub request: &'a Request,
     pub title: String,
     pub thesis: &'a str,
     pub notes: &'a str,
@@ -212,23 +211,27 @@ fn introduce(reviewer: &Reviewer, brief: &Brief) -> String {
         true => format!("\n\nThe research notes the essay is based on:\n{notes}"),
         false => String::new(),
     };
-    format!("{}{notes}", reviewer.job)
+    let Brief { request, .. } = brief;
+    // The reviewers judge the essay as what it was meant to be.
+    let (what, style, wishes) = (request.what(), request.style_rules(), request.wishes());
+    format!("{} It was written as {what}.{style}{wishes}{notes}", reviewer.job)
 }
 
 fn review(client: &OpenRouter, brief: &Brief, essay: &Checked) -> Result<Vec<Opinion>> {
-    at_once(REVIEWERS.iter().collect(), |reviewer: &Reviewer| {
+    at_once(reviewers(brief.request).into(), |reviewer: Reviewer| {
         let prompt = format!(
             r#"{intro}
 
 {essay}
 Review it honestly. Numbers like [2] are links to sources.
 
-1. Score it from 1 to 10. 5 is competent but forgettable, 7 is good, 8 is ready to publish in a respected magazine, 10 is among the best you have read.
+1. Score it from 1 to 10. 5 is competent but forgettable, 7 is good, 8 is ready to publish in {outlet}, 10 is among the best you have read.
 2. Give your overall verdict in one or two sentences.
 3. List the problems that matter most, at most 4, worst first. For each, give the section number (0 for the whole essay), what is wrong with the exact words it concerns, and how to fix it. Leave out nitpicks. If nothing serious is wrong, the list is empty.
 
 Reply with only this JSON: {{"score": 6, "verdict": "...", "problems": [{{"section": 1, "problem": "...", "fix": "..."}}]}}"#,
-            intro = introduce(reviewer, brief),
+            intro = introduce(&reviewer, brief),
+            outlet = brief.request.style.outlet(),
             essay = numbered(&brief.title, essay),
         );
         let text = json!({"type": "string"});
@@ -283,7 +286,7 @@ fn plan(
         r#"Research notes:
 {notes}
 
-The essay "{title}". Its thesis: {thesis}
+The essay "{title}", {what}. Its thesis: {thesis}{style}{wishes}
 
 {essay}
 Lengths:
@@ -295,11 +298,10 @@ Three reviewers read it:
 You are the editor in charge. Turn their reviews into one plan the writer can follow.
 - Fix what matters most, starting with an argument that doesn't hold or an ending that doesn't land. Merge points that overlap, and where reviewers disagree, decide.
 - Only ask for facts that are in the notes. Never ask for new research.
-- The essay is for the general reader. When the expert finds a claim shaky and the general reader is already struggling, cut the claim instead of adding caveats, names or another study.
+{audience}
 - The lengths must hold. Whenever you ask for an explanation or example, say which fact, quote or sentence to cut to make room.
 - If something is repeated, say which one section keeps it.
 - At most 3 changes per section, each one or two sentences and specific enough to act on without seeing the reviews. Say what to do and leave the wording to the writer. Leave out sections that need no change.
-- Cut the names of papers, tools, methods, tests and model versions, and any figure the point survives without.
 - The writer tends to keep everything. An essay that explains three facts well beats one that lists ten, so be bold about cutting, and quote what goes.
 - Put each change under the section whose text it changes, with that section's exact heading. Give a new heading only if the old one is wrong or misleading. Otherwise repeat the old one.
 
@@ -309,6 +311,10 @@ Reply with only this JSON: {{"title": "...", "sections": [{{"heading": "exact he
         notes = brief.notes,
         title = brief.title,
         thesis = brief.thesis,
+        what = brief.request.what(),
+        style = brief.request.style_rules(),
+        wishes = brief.request.wishes(),
+        audience = brief.request.reader.revising(),
         essay = numbered(&brief.title, essay),
         lengths = lengths.join("\n"),
         reviews = describe(opinions),
@@ -350,7 +356,8 @@ fn apply(
     essay: &Checked,
     plan: &[Change],
 ) -> Result<Checked> {
-    let Brief { title, thesis, notes } = brief;
+    let Brief { request, title, thesis, notes } = brief;
+    let voice = request.voice();
     let mut sections = texts(essay);
     for Change { section, heading, changes } in plan {
         sections[*section].heading = heading.clone();
@@ -373,7 +380,7 @@ Keep what already works. Make it lead on from the section before and into the on
             changes = changes.join("\n- "),
             ending = if section + 1 == sections.len() { ENDING } else { "" },
         );
-        let ask = Ask { models: &client.writer, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
+        let ask = Ask { models: &client.writer, system: Some(&voice), prompt: &prompt, ..Ask::default() };
         sections[*section].text = client.ask(ask)?.text.trim().to_string();
     }
 
@@ -382,7 +389,7 @@ Keep what already works. Make it lead on from the section before and into the on
         if section.text == before.0.text {
             return Ok(before.clone());
         }
-        let after = check_and_fix(client, notes, thesis, &whole, section)?;
+        let after = check_and_fix(client, request, notes, thesis, &whole, section)?;
         // Better writing is no excuse for a new wrong fact.
         let worse = after.1.unsupported.len() > before.1.unsupported.len();
         Ok(if worse { before.clone() } else { after })
@@ -402,7 +409,7 @@ fn vote(
     new: (&Brief, &Checked),
     round: usize,
 ) -> Result<Vec<Vote>> {
-    at_once(REVIEWERS.iter().enumerate().collect(), |(i, reviewer): (usize, &Reviewer)| {
+    at_once(reviewers(old.0.request).into_iter().enumerate().collect(), |(i, reviewer): (usize, Reviewer)| {
         // Models lean towards one position, so the new version isn't always in the same one.
         let new_first = (i + round).is_multiple_of(2);
         let (a, b) = if new_first { (new, old) } else { (old, new) };
@@ -422,7 +429,7 @@ Here are two versions of the essay.
 Which version is the better essay, judged by your job above? Weigh the whole essay, not one detail, and don't favor a version for being longer.
 
 Reply with only this JSON: {{"why": "one sentence", "better": "A"}}"#,
-            intro = introduce(reviewer, old.0),
+            intro = introduce(&reviewer, old.0),
             a = numbered(&a.0.title, a.1),
             b = numbered(&b.0.title, b.1),
         );
@@ -519,11 +526,12 @@ mod tests {
         let part = |heading: &str| {
             let text = "old ".repeat(10);
             let section = Section { heading: heading.into(), plan: String::new(), words: 10, text };
-            (section, Review { unsupported: vec![], words: 10, target: 10, figures: 0 })
+            (section, Review { unsupported: vec![], words: 10, target: 10, figures: 0, most_figures: 3 })
         };
         let n = RUNS.fetch_add(1, Ordering::SeqCst);
         let log = std::env::temp_dir().join(format!("autoessay-log-{}-{n}", std::process::id()));
-        let brief = Brief { title: "T".into(), thesis: "H", notes: "N" };
+        let request = Request::default();
+        let brief = Brief { request: &request, title: "T".into(), thesis: "H", notes: "N" };
         let (essay, opinions) = revise(&client, &brief, vec![part("One"), part("Two")], &log, &|_, _, _| Ok(()), &|_| ()).unwrap();
         let history = fs::read_to_string(&log).unwrap();
         fs::remove_file(log).unwrap();

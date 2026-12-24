@@ -4,6 +4,7 @@
 use autoessay::check::{check_section, count_words};
 use autoessay::key::find_key;
 use autoessay::openrouter::OpenRouter;
+use autoessay::request::Request;
 use autoessay::write::Section;
 
 const NOTES: &str = "\
@@ -39,7 +40,7 @@ fn the_editor_catches_planted_errors() {
                 scope.spawn(move || {
                     let words = count_words(&text);
                     let section = Section { heading: "The pilot".into(), plan: String::new(), words, text };
-                    let review = check_section(client, NOTES, "Employers should try it.", &section).unwrap();
+                    let review = check_section(client, &Request::default(), NOTES, "Employers should try it.", &section).unwrap();
                     let claims: Vec<&str> = review.unsupported.iter().map(|c| c.text.as_str()).collect();
                     println!("{name}: flagged {claims:?}");
                     let right = match planted {

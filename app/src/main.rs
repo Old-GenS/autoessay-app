@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result, bail, ensure};
 use autoessay::key::{find_key, keys_file, save_key};
 use autoessay::openrouter::{Model, OpenRouter};
+use autoessay::request::{Reader, Request, Style};
 use autoessay::write::{Progress, essay_folder, write_essay};
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -122,12 +123,16 @@ async fn list_models() -> Result<Vec<Model>, String> {
     background(|| OpenRouter::new("")?.models()).await
 }
 
+#[allow(clippy::too_many_arguments)] // One for each field on the New essay screen.
 /// Write an essay, sending progress as it goes. Returns the new essay's id.
 #[tauri::command]
 async fn write(
     app: AppHandle,
     topic: String,
     words: usize,
+    style: Style,
+    reader: Reader,
+    notes: String,
     writer: Option<String>,
     reviewer: Option<String>,
     updates: Channel<Update>,
@@ -136,12 +141,12 @@ async fn write(
         return Err("An essay is already being written.".into());
     }
     let done = background(move || {
-        let topic = topic.trim();
+        let topic = topic.trim().to_string();
         ensure!(!topic.is_empty(), "Type a topic first.");
         ensure!((100..=10_000).contains(&words), "The length has to be between 100 and 10,000 words.");
         let (key, _) = find_key()?.context("Add your OpenRouter key first.")?;
         let client = OpenRouter::new(&key)?.choose(writer, reviewer)?;
-        let folder = essay_folder(&essays(&app)?, topic);
+        let folder = essay_folder(&essays(&app)?, &topic);
         let show = |progress: Progress| {
             let update = match progress {
                 Progress::Stage(name) => Update::Stage(name),
@@ -153,7 +158,7 @@ async fn write(
             let _ = updates.send(update);
             let _ = updates.send(Update::Spent(client.spent()));
         };
-        write_essay(&client, topic, words, &folder, &show)?;
+        write_essay(&client, &Request { topic, words, style, reader, notes }, &folder, &show)?;
         Ok(folder.file_name().context("The essay has no folder")?.to_string_lossy().into_owned())
     })
     .await;

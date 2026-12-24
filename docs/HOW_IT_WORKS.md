@@ -6,7 +6,7 @@
 | Outline | Editor | A title, a thesis and 3 to 8 sections, depending on length, with only the strongest evidence |
 | Draft | Writer | One section at a time, each seeing what is already written |
 | Check | Editor | Every section is compared with the notes. One with problems is rewritten once, and the better version is kept |
-| Review | Editor | An expert, a general reader and an editor each read the whole essay, score it and list its worst problems |
+| Review | Editor | An expert, a reader like the one the essay is for, and an editor each read the whole essay, score it and list its worst problems |
 | Revise | Both | See below. Up to 2 rounds |
 | Finish | None | Citations are renumbered in reading order and unused sources are dropped |
 
@@ -14,13 +14,23 @@ The default writer and editor are set in `src/lib.rs`, and a picked model is use
 "free" is a short list of free models: when the first one is busy, OpenRouter uses the next. The writer and the editor are never the same model, so nothing grades its own work.
 The web search costs a tenth of a cent each, three at most.
 
-The rules for good writing are `VOICE` in `src/write.rs`. Every draft and rewrite gets them.
+The rules for good writing are `voice()` in `src/request.rs`. Every draft and rewrite gets them.
+
+## Style, reader and notes
+
+- The style (magazine unless you pick another) changes the writing rules, how the essay opens, and what
+  the reviewers judge it as.
+- The reader level changes which terms and names are allowed, how many figures fit in a paragraph (3, 4
+  or 6), and who the second reviewer is.
+- Your notes go to every step, from research to the final vote. What you say about your own life, work or
+  opinions can be used without a source. Any other fact in them still has to be in the research.
+- A personal essay may not invent memories. The check lists any that your notes don't mention.
 
 ## A round of revision
 
 1. The editor turns the three reviews into one plan: at most 3 changes per section, with cuts to make
-   room, and a new title if the old one overpromises. Where the expert wants more caveats and the
-   general reader is lost, the claim is cut.
+   room, and a new title if the old one overpromises. For a general reader, a claim the
+   expert finds shaky is cut rather than hedged.
 2. The writer revises those sections in order, each time seeing the whole essay.
 3. The changed sections go through the check again. A section that ends up with more unsupported
    claims than before goes back to its old text.
@@ -40,7 +50,7 @@ revising still leaves its best version.
   source number.
 
 A section needs a rewrite if it has an unsupported claim, misses its word count by more than 15%, or
-has more than three figures in one paragraph.
+has too many figures in one paragraph.
 
 ## Limits
 
@@ -58,6 +68,7 @@ has more than three figures in one paragraph.
 | `lib.rs` | The default models and the free ones |
 | `key.rs` | Finds and saves the key |
 | `openrouter.rs` | The only code that talks to OpenRouter |
+| `request.rs` | What the person asked for: style, reader and notes, and the rules each one brings |
 | `write.rs` | Research, outline, draft, sources |
 | `check.rs` | Checks a section's facts and length, and fixes it |
 | `panel.rs` | The three reviewers, revision and `review.md` |

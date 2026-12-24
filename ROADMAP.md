@@ -14,6 +14,8 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
 6. **Choose the models.** The app lists every model on OpenRouter that can do the job, with prices.
    The defaults are DeepSeek V4.1 Flash 1214 and MiMo V2.6 Flash, and "free" is a choice. Free models have
    written a real essay. MiMo V2.6 Flash has not yet.
+7. **Style, reader level and notes for the writer.** Five styles, three reader levels, and notes that
+   every step sees. Tested with fake answers through the whole app, not yet with a real essay.
 
 ## Compared with the first autoessay
 
@@ -30,9 +32,9 @@ The first app (`Old-GenS/autoessay`, branch `desktop-app`) set the flow. None of
 | Every claim checked against the research | Yes, with one rewrite |
 | Each section scored for accuracy, coherence, style and sources, and rewritten until it passes | **No.** Three reviewers score the whole essay, for up to two rewrites |
 | Expert, general reader and editor panel | Yes, and here their notes are used to rewrite |
-| Five writing styles: academic, magazine, technical, personal essay, policy brief | **No** |
-| Reader level, from general to expert | **No** |
-| Notes for the writer | **No** |
+| Five writing styles: academic, magazine, technical, personal essay, policy brief | Yes |
+| Reader level, from general to expert | Yes |
+| Notes for the writer | Yes |
 | Stop a run | **No** |
 | Edit a section, or rewrite it with your own notes | **No** |
 | Sources checked in Crossref | **No** |
@@ -41,7 +43,6 @@ The first app (`Old-GenS/autoessay`, branch `desktop-app`) set the flow. None of
 
 ## Next, in this order
 
-7. **Style, reader level and notes for the writer.**
 8. **Outline review** before any writing.
 9. **Stop a run.**
 10. **Edit a section, or rewrite it with your notes.**

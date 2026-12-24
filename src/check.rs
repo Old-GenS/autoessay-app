@@ -7,12 +7,11 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::openrouter::{Ask, OpenRouter};
-use crate::write::{Section, VOICE};
+use crate::request::{Request, Style};
+use crate::write::Section;
 
 /// A section may miss its word count by this much.
 const LENGTH_SLACK: f64 = 0.15;
-/// More figures than this in one paragraph and a reader stops taking them in.
-const MOST_FIGURES: usize = 3;
 
 #[derive(Clone)]
 pub struct Claim {
@@ -27,6 +26,8 @@ pub struct Review {
     pub target: usize,
     /// In the paragraph that has the most.
     pub figures: usize,
+    /// More than this and the reader stops taking them in.
+    pub most_figures: usize,
 }
 
 impl Review {
@@ -44,7 +45,7 @@ impl Review {
             };
             found.push(format!("It is {} words and should be about {}. {how}", self.words, self.target));
         }
-        if self.figures > MOST_FIGURES {
+        if self.figures > self.most_figures {
             found.push(format!(
                 "One paragraph has {} figures. Keep the one or two that matter and say the rest in plain words.",
                 self.figures
@@ -72,11 +73,22 @@ pub fn count_words(text: &str) -> usize {
     Regex::new(r"\[[\d,\s]+\]").unwrap().replace_all(text, "").split_whitespace().count()
 }
 
-pub fn check_section(client: &OpenRouter, notes: &str, thesis: &str, section: &Section) -> Result<Review> {
+pub fn check_section(
+    client: &OpenRouter,
+    request: &Request,
+    notes: &str,
+    thesis: &str,
+    section: &Section,
+) -> Result<Review> {
     let Section { heading, text, words, .. } = section;
+    // A personal essay tempts a model to make up a life.
+    let memories = match request.style {
+        Style::PersonalEssay => "\n- it tells something the author did, saw or lived through that the person's own notes don't say",
+        _ => "",
+    };
     let prompt = format!(
         r#"Research notes, with source numbers:
-{notes}
+{notes}{wishes}
 
 The essay's thesis: {thesis}
 
@@ -87,11 +99,12 @@ Check this section as a strict fact checker. Go through every statistic, study, 
 - the notes don't say it, or a number or detail differs from the notes
 - it claims more than the notes do, or compares different things from the ones the notes compare
 - the notes contradict each other about it
-- it cites a source number other than the one the notes give
+- it cites a source number other than the one the notes give{memories}
 
 These need no source, so don't list them: the author's own reasoning and opinions, plain explanations of well-known terms, and examples that are clearly imagined.
 
-Reply with only this JSON: {{"unsupported": [{{"claim": "exact words from the section", "why": "..."}}]}}"#
+Reply with only this JSON: {{"unsupported": [{{"claim": "exact words from the section", "why": "..."}}]}}"#,
+        wishes = request.wishes(),
     );
     client.ask_json(&client.editor, &prompt, schema(), |reply| {
         let string = |value: &Value| value.as_str().map(str::to_string).context("missing text");
@@ -104,6 +117,7 @@ Reply with only this JSON: {{"unsupported": [{{"claim": "exact words from the se
             words: count_words(text),
             target: *words,
             figures: most_figures(text),
+            most_figures: request.reader.most_figures(),
         })
     })
 }
@@ -128,6 +142,7 @@ fn schema() -> Value {
 
 fn rewrite(
     client: &OpenRouter,
+    request: &Request,
     notes: &str,
     thesis: &str,
     essay: &str,
@@ -153,25 +168,26 @@ Problems to fix:
 
 Rewrite the section to fix every problem. Correct an unsupported claim to match the notes, or cut it. Keep what already works, including its place in the argument, and don't repeat facts or points from the other sections. Aim for {words} words. Return just the paragraphs, with no heading."#
     );
-    let ask = Ask { models: &client.writer, system: Some(VOICE), prompt: &prompt, ..Ask::default() };
+    let ask = Ask { models: &client.writer, system: Some(&request.voice()), prompt: &prompt, ..Ask::default() };
     Ok(client.ask(ask)?.text.trim().to_string())
 }
 
 /// Check a section. If it has problems, rewrite it once and keep whichever version is better.
 pub fn check_and_fix(
     client: &OpenRouter,
+    request: &Request,
     notes: &str,
     thesis: &str,
     essay: &str,
     section: Section,
 ) -> Result<(Section, Review)> {
-    let review = check_section(client, notes, thesis, &section)?;
+    let review = check_section(client, request, notes, thesis, &section)?;
     if review.problems().is_empty() {
         return Ok((section, review));
     }
-    let text = rewrite(client, notes, thesis, essay, &section, &review)?;
+    let text = rewrite(client, request, notes, thesis, essay, &section, &review)?;
     let second = Section { text, ..section.clone() };
-    let second_review = check_section(client, notes, thesis, &second)?;
+    let second_review = check_section(client, request, notes, thesis, &second)?;
     if second_review.rank() < review.rank() {
         return Ok((second, second_review));
     }
@@ -215,7 +231,7 @@ mod tests {
             Ok((200, json!({"choices": [{"message": {"content": content}}]}).to_string()))
         });
         let section = Section { heading: "H".into(), plan: "P".into(), words: 10, text: text.into() };
-        let (section, review) = check_and_fix(&client, "notes", "thesis", "essay", section).unwrap();
+        let (section, review) = check_and_fix(&client, &Request::default(), "notes", "thesis", "essay", section).unwrap();
         let prompts = prompts.lock().unwrap().clone();
         (section, review, prompts)
     }

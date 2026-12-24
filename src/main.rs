@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use autoessay::key::{find_key, keys_file, save_key};
 use autoessay::openrouter::{Ask, OpenRouter};
 use autoessay::panel::Opinion;
+use autoessay::request::{Reader, Request, Style};
 use autoessay::write::{Finished, Progress, essay_folder, write_essay};
 use clap::{Parser, Subcommand};
 
@@ -30,6 +31,14 @@ enum Command {
         topic: String,
         #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u32).range(100..=10_000))]
         words: u32,
+        #[arg(long, value_enum, default_value_t)]
+        style: Style,
+        /// Who it is for
+        #[arg(long, value_enum, default_value_t)]
+        reader: Reader,
+        /// Anything the writer should know or do, like "focus on Canada"
+        #[arg(long, default_value = "")]
+        notes: String,
         /// The OpenRouter model that writes, or "free" for free ones. DeepSeek V4.1 Flash 1214 if left out
         #[arg(long)]
         writer: Option<String>,
@@ -49,7 +58,9 @@ fn main() -> ExitCode {
     let done = match Cli::parse().command {
         Command::Keys { action: Keys::Add } => add_key(),
         Command::Check => check(),
-        Command::Write { topic, words, writer, reviewer } => write(&topic, words as usize, writer, reviewer),
+        Command::Write { topic, words, style, reader, notes, writer, reviewer } => {
+            write(&Request { topic, words: words as usize, style, reader, notes }, writer, reviewer)
+        }
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -102,9 +113,9 @@ fn check() -> Result<()> {
     Ok(())
 }
 
-fn write(topic: &str, words: usize, writer: Option<String>, reviewer: Option<String>) -> Result<()> {
+fn write(request: &Request, writer: Option<String>, reviewer: Option<String>) -> Result<()> {
     let client = connect()?.0.choose(writer, reviewer)?;
-    let folder = essay_folder(Path::new("essays"), topic);
+    let folder = essay_folder(Path::new("essays"), &request.topic);
     let show = |progress: Progress| {
         match progress {
             Progress::Step(text) => println!("\n{text}..."),
@@ -112,7 +123,7 @@ fn write(topic: &str, words: usize, writer: Option<String>, reviewer: Option<Str
             _ => {}
         }
     };
-    let Finished { essay, reviews, opinions } = write_essay(&client, topic, words, &folder, &show).with_context(|| {
+    let Finished { essay, reviews, opinions } = write_essay(&client, request, &folder, &show).with_context(|| {
         let (folder, spent) = (folder.display(), client.spent());
         format!("Anything finished so far is in {folder} (${spent:.4} spent)")
     })?;
