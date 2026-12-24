@@ -34,7 +34,7 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
     cd app && npx @tauri-apps/cli@2 dev               # run the desktop app
     cargo run -- check                                # real calls, a fraction of a cent
     cargo test --test planted_errors -- --ignored     # real, about a cent: does the check catch errors?
-    cargo run -- write "topic" --words 500            # real, paid essay. Add --writer free --reviewer free for $0
+    cargo run -- write "topic" --words 500            # real, about 6 cents and 11 minutes. Add --writer free --reviewer free for $0
 
 The user picked the default models. Don't change them unasked. Never spend the user's credit on a test
 without telling them the price and getting a yes.

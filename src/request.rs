@@ -55,8 +55,8 @@ impl Style {
     fn rules(self) -> &'static str {
         match self {
             Style::Magazine => "",
-            Style::Academic => "State the question and the thesis in the first paragraph. Define the key terms, weigh how \
-                strong each piece of evidence is, and say what it can't show. Formal but plain, with no contractions, \
+            Style::Academic => "State the question and the thesis in the first paragraph. Define the key terms and weigh the \
+                evidence. Mention a limit only where it changes the conclusion, once, in half a sentence. Formal but plain, with no contractions, \
                 no storytelling and no speaking to the reader as \"you\".",
             Style::Technical => "Explain how something works or how to do it. Start with the problem, then take the reader \
                 through it in the order they need, with the trade-offs and when it is the wrong choice. Be exact, and use \
@@ -224,7 +224,8 @@ impl Request {
 Argument
 - Each section makes one claim that moves the essay forward. Give the evidence, then say in your own words what it means and why it matters. The thinking between the facts is the essay.
 - Use a few strong facts and explain them well. Never line up statistics or quotes one after another. {figures}
-- Take objections seriously and answer them.
+- Take objections seriously and answer them. Put each study on the side it really supports, and never use one that backs the objection as the reply to it.
+- Write about the subject, never about the research behind the essay: nothing like "no source here measures" or "the evidence tracks". Where the evidence is thin, make a smaller claim instead of adding a caveat.
 
 Clarity
 {names}

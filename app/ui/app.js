@@ -144,7 +144,10 @@ const pickers = ["writer", "reviewer"];
 /** Says what the picked models cost. */
 function showPrice() {
   const paid = pickers.some((id) => $(id).selectedOptions[0].dataset.paid);
-  $("price").textContent = paid
+  const defaults = pickers.every((id) => !$(id).value);
+  $("price").textContent = defaults
+    ? "An 800 word essay costs about 6 cents and takes about 11 minutes. Longer ones cost and take more. Keep the app open until it finishes."
+    : paid
     ? "Paid models use your OpenRouter credit. Prices are for a million tokens in and out, and one essay uses many. Keep the app open until it finishes."
     : "These models are free. The web search costs less than a cent. An 800 word essay takes about 30 minutes, more when free models are busy. Keep the app open until it finishes.";
 }

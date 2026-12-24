@@ -8,6 +8,8 @@ It uses AI models through [OpenRouter](https://openrouter.ai): DeepSeek V4.1 Fla
 Flash researches and reviews. The app lists every model that can do the job, with prices. The command
 line has `--writer` and `--reviewer`.
 
+An 800 word essay with these two cost 6 cents and took 11 minutes.
+
 You can also pick **Free models** for either job (`free` on the command line). Then only the web search
 costs money: at most 0.3 cents an essay. Free models are often busy, so 800 words takes about 30 minutes,
 sometimes more. Their providers may keep what you send them, so leave private things out of a topic.

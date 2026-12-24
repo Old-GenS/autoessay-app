@@ -32,7 +32,8 @@ fn reviewers(request: &Request) -> [Reviewer; 3] {
             job: "You are an expert in this essay's subject. Judge whether the argument would survive your \
                   peers: does each conclusion follow from its evidence, do comparisons compare what the essay \
                   says they do, is anything important missing, oversimplified or out of date, and is the \
-                  strongest objection really answered? Watch for leaning on one source.",
+                  strongest objection really answered? Watch for leaning on one source, and for a study used \
+                  against the side it supports.",
             sees_notes: true,
         },
         Reviewer { name, job, sees_notes: false },
@@ -254,6 +255,9 @@ Reply with only this JSON: {{"score": 6, "verdict": "...", "problems": [{{"secti
                 })
                 .collect::<Result<_>>()?;
             let opinion = Opinion { who: reviewer.name, score, verdict: string(reply, "verdict")?, problems };
+            // MiMo Flash has sent a section number where the problem should be.
+            let explained = |problem: &Problem| problem.text.split_whitespace().count() > 1;
+            ensure!(opinion.problems.iter().all(explained), "a problem without a description");
             // The model sometimes breaks off and fills the rest with markup. Then it has to answer again.
             ensure!(!describe(std::slice::from_ref(&opinion)).contains("</"), "the review is garbled");
             ensure!(score >= PASS_SCORE || !opinion.problems.is_empty(), "a low score without a reason");
@@ -297,6 +301,7 @@ Three reviewers read it:
 {reviews}{rejected}
 You are the editor in charge. Turn their reviews into one plan the writer can follow.
 - Fix what matters most, starting with an argument that doesn't hold or an ending that doesn't land. Merge points that overlap, and where reviewers disagree, decide.
+- When a claim is bigger than its evidence, have the writer shrink the claim. Never ask for a sentence about what the sources don't show.
 - Only ask for facts that are in the notes. Never ask for new research.
 {audience}
 - The lengths must hold. Whenever you ask for an explanation or example, say which fact, quote or sentence to cut to make room.
@@ -505,7 +510,7 @@ mod tests {
             let prompt = body["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
             let schema = &body["response_format"]["json_schema"]["schema"]["properties"];
             let content = if schema["score"].is_object() {
-                let problem = json!({"section": 1, "problem": "Dull", "fix": "Cut"});
+                let problem = json!({"section": 1, "problem": "Dull opening", "fix": "Cut"});
                 json!({"score": scores.lock().unwrap().remove(0), "verdict": "V", "problems": [problem]})
             } else if schema["better"].is_object() {
                 let first = prompt.split("=== VERSION B").next().unwrap();
@@ -574,10 +579,29 @@ mod tests {
     }
 
     #[test]
+    fn a_review_with_a_number_for_a_problem_is_asked_for_again() {
+        let asked = Mutex::new(Vec::new());
+        let client = OpenRouter::with(move |_, body| {
+            let body = body.unwrap();
+            let schema = &body["response_format"]["json_schema"]["schema"]["properties"]["problems"]["items"];
+            assert_eq!(schema["required"], json!(["section", "problem", "fix"]), "the order models fill them in");
+            let mut asked = asked.lock().unwrap();
+            let text = if asked.contains(&body["messages"]) { "Dull opening" } else { "2" };
+            asked.push(body["messages"].clone());
+            let review = json!({"score": 5, "verdict": "V", "problems": [{"section": 0, "problem": text, "fix": "Cut"}]});
+            Ok((200, json!({"choices": [{"message": {"content": review.to_string()}}]}).to_string()))
+        });
+        let request = Request::default();
+        let brief = Brief { request: &request, title: "T".into(), thesis: "H", notes: "N" };
+        let opinions = review(&client, &brief, &Vec::new()).unwrap();
+        assert!(opinions.iter().all(|opinion| opinion.problems[0].text == "Dull opening"));
+    }
+
+    #[test]
     fn the_report_puts_each_problem_in_its_section() {
         let (essay, opinions, _) = run(vec![8], true, false);
         let report = report(&essay, &opinions[..1]);
-        let expected = "# Review\n\n- Expert, 8/10: V\n\n## One\n\n10 words (target 10)\n\n- Expert: Dull\n\
+        let expected = "# Review\n\n- Expert, 8/10: V\n\n## One\n\n10 words (target 10)\n\n- Expert: Dull opening\n\
                         \n## Two\n\n10 words (target 10)\n\nNo problems found.\n";
         assert_eq!(report, expected);
     }

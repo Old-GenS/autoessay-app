@@ -12,10 +12,10 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
 5. **Reader panel.** An expert, a general reader and an editor review the whole essay, and it is
    revised for up to two rounds. A new version is kept only if most of them prefer it.
 6. **Choose the models.** The app lists every model on OpenRouter that can do the job, with prices.
-   The defaults are DeepSeek V4.1 Flash 1214 and MiMo V2.6 Flash, and "free" is a choice. Free models have
-   written a real essay. MiMo V2.6 Flash has not yet.
+   The defaults are DeepSeek V4.1 Flash 1214 and MiMo V2.6 Flash, and "free" is a choice. Both
+   the defaults and the free models have written a real essay.
 7. **Style, reader level and notes for the writer.** Five styles, three reader levels, and notes that
-   every step sees. Tested with fake answers through the whole app, not yet with a real essay.
+   every step sees. One real essay so far: academic, for an informed reader, with notes.
 
 ## Compared with the first autoessay
 

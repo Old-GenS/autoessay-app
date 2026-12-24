@@ -201,7 +201,7 @@ Plan {what}, {words} words long, with one clear, arguable thesis. Answer the top
 
 Be choosy. Most notes should be left out. For each section, plan:
 - the one claim it makes, and how it follows from the section before
-- the one or two strongest pieces of evidence for it per 150 words, with their source numbers, each used in only one section
+- the one or two strongest pieces of evidence for it per 150 words, with their source numbers, each used in only one section, and whether each supports the thesis or the objection
 - what the evidence means, in plain words, and an example or comparison that makes it concrete
 - {naming}
 A section needs an idea a reader could repeat to a friend. A list of findings is not one.
