@@ -206,7 +206,7 @@ mod tests {
         let seen = prompts.clone();
         let client = OpenRouter::with(move |_, body| {
             let body = body.unwrap();
-            let content = if body["models"] == json!(EDITOR) {
+            let content = if body["models"] == json!([EDITOR]) {
                 reviews.lock().unwrap().remove(0).to_string()
             } else {
                 seen.lock().unwrap().push(body["messages"][1]["content"].to_string());

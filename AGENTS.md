@@ -32,9 +32,9 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
     cargo test --workspace                            # offline
     cargo clippy --workspace --all-targets            # keep it clean
     cd app && npx @tauri-apps/cli@2 dev               # run the desktop app
-    cargo run -- check                                # real calls to free models
-    cargo test --test planted_errors -- --ignored     # real, free: does the check catch errors?
-    cargo run -- write "topic" --words 500            # real essay, at most 0.3 cents for the search
+    cargo run -- check                                # real calls, a fraction of a cent
+    cargo test --test planted_errors -- --ignored     # real, about a cent: does the check catch errors?
+    cargo run -- write "topic" --words 500            # real, paid essay. Add --writer free --reviewer free for $0
 
-The default models must be free ones (names ending in `:free`). Never spend the user's credit on a test
+The user picked the default models. Don't change them unasked. Never spend the user's credit on a test
 without telling them the price and getting a yes.

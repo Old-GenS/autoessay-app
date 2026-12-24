@@ -10,8 +10,8 @@
 | Revise | Both | See below. Up to 2 rounds |
 | Finish | None | Citations are renumbered in reading order and unused sources are dropped |
 
-Unless the person picks models, the writer and the editor are short lists of free ones, set in `src/lib.rs`. When the first one is
-busy, OpenRouter uses the next. A picked model is used alone. The writer and the editor are never the same model, so nothing grades its own work.
+The default writer and editor are set in `src/lib.rs`, and a picked model is used alone. The pick
+"free" is a short list of free models: when the first one is busy, OpenRouter uses the next. The writer and the editor are never the same model, so nothing grades its own work.
 The web search costs a tenth of a cent each, three at most.
 
 The rules for good writing are `VOICE` in `src/write.rs`. Every draft and rewrite gets them.
@@ -55,7 +55,7 @@ has more than three figures in one paragraph.
 | File | Job |
 |---|---|
 | `main.rs` | Commands |
-| `lib.rs` | The free models used by default |
+| `lib.rs` | The default models and the free ones |
 | `key.rs` | Finds and saves the key |
 | `openrouter.rs` | The only code that talks to OpenRouter |
 | `write.rs` | Research, outline, draft, sources |

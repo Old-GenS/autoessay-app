@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{EDITOR, WRITER};
+use crate::{EDITOR, FREE_EDITORS, FREE_WRITERS, WRITER};
 
 /// A run makes dozens of calls, so one dropped connection must not end it.
 const TRIES: u32 = 5;
@@ -88,25 +88,31 @@ impl OpenRouter {
     pub fn with(
         send: impl Fn(&str, Option<&Value>) -> Result<(u16, String)> + std::marker::Send + Sync + 'static,
     ) -> Self {
-        let list = |models: &[&str]| models.iter().map(|id| id.to_string()).collect();
-        Self { writer: list(WRITER), editor: list(EDITOR), send: Box::new(send), spent: Mutex::new(0.0), pause: Duration::ZERO }
+        Self { writer: owned(&[WRITER]), editor: owned(&[EDITOR]), send: Box::new(send), spent: Mutex::new(0.0), pause: Duration::ZERO }
     }
 
-    /// Use the models the person picked. Without a pick, the free ones stay.
+    /// Use the models the person picked: an id, or "free" for the free ones. Without a pick, the
+    /// default stays.
     pub fn choose(mut self, writer: Option<String>, editor: Option<String>) -> Result<Self> {
+        let list = |pick: Option<String>, default: Vec<String>, free: &[&str]| match pick {
+            None => default,
+            Some(pick) if pick == "free" => owned(free),
+            Some(pick) => vec![pick],
+        };
+        self.writer = list(writer, self.writer, FREE_WRITERS);
+        self.editor = list(editor, self.editor, FREE_EDITORS);
         // The free and the paid version of a model are the same model.
         let same = |a: &str, b: &str| a.trim_end_matches(":free") == b.trim_end_matches(":free");
-        if let (Some(writer), Some(editor)) = (&writer, &editor) {
-            ensure!(!same(writer, editor), "Pick two different models, so the reviewer doesn't grade its own writing.");
+        // A list of free models can do without the one that has the other job.
+        if self.writer.len() > 1 {
+            self.writer.retain(|a| !self.editor.iter().any(|b| same(a, b)));
+        } else {
+            self.editor.retain(|a| !self.writer.iter().any(|b| same(a, b)));
         }
-        if let Some(id) = writer {
-            self.editor.retain(|other| !same(other, &id));
-            self.writer = vec![id];
-        }
-        if let Some(id) = editor {
-            self.writer.retain(|other| !same(other, &id));
-            self.editor = vec![id];
-        }
+        ensure!(
+            !self.writer.is_empty() && !self.editor.is_empty(),
+            "Pick two different models, so the reviewer doesn't grade its own writing."
+        );
         Ok(self)
     }
 
@@ -224,6 +230,10 @@ impl OpenRouter {
     }
 }
 
+fn owned(models: &[&str]) -> Vec<String> {
+    models.iter().map(|id| id.to_string()).collect()
+}
+
 /// None for models that make something other than text, and for routers, which pick a model themselves
 /// and so have no price and could pick the same one twice.
 fn read_model(model: &Value) -> Option<Model> {
@@ -286,9 +296,15 @@ mod tests {
         let id = |id: &str| Some(id.to_string());
         let picked = client().choose(id("a/b"), None).unwrap();
         assert_eq!((picked.writer, picked.editor), (vec!["a/b".to_string()], client().editor));
-        let picked = client().choose(id(EDITOR[0].trim_end_matches(":free")), None).unwrap();
-        assert_eq!(picked.editor, EDITOR[1..]);
-        assert!(client().choose(id("a/b"), id("a/b:free")).is_err());
+        let picked = client().choose(id("free"), id("free")).unwrap();
+        assert_eq!((picked.writer, picked.editor), (owned(FREE_WRITERS), owned(FREE_EDITORS)));
+        let picked = client().choose(id(FREE_EDITORS[0].trim_end_matches(":free")), id("free")).unwrap();
+        assert_eq!(picked.editor, FREE_EDITORS[1..]);
+        let picked = client().choose(id("free"), id(FREE_WRITERS[0])).unwrap();
+        assert_eq!(picked.writer, FREE_WRITERS[1..]);
+        for (writer, editor) in [(id("a/b"), id("a/b:free")), (id(EDITOR), None), (None, id(WRITER))] {
+            assert!(client().choose(writer, editor).is_err());
+        }
     }
 
     #[test]

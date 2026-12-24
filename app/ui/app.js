@@ -275,6 +275,6 @@ try {
   await loadModels();
 } catch (error) {
   const box = $("new-view").querySelector(".error");
-  box.textContent = `Couldn’t load the model list, so only the free automatic choice is here. ${error}`;
+  box.textContent = `Couldn’t load the model list, so only the default and free choices are here. ${error}`;
   box.hidden = false;
 }

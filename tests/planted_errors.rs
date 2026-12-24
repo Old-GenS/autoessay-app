@@ -1,5 +1,5 @@
 //! Puts errors into a correct section and checks that the real editor model catches them.
-//! Uses your OpenRouter key and free models: `cargo test --test planted_errors -- --ignored`
+//! Uses your OpenRouter key and costs about a cent: `cargo test --test planted_errors -- --ignored`
 
 use autoessay::check::{check_section, count_words};
 use autoessay::key::find_key;

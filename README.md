@@ -4,12 +4,13 @@ Give it a topic. It researches the web, plans an argument, writes the essay and 
 against its sources. Then an expert, a general reader and an editor review it, and it revises. You get
 a Markdown essay with linked sources.
 
-It uses AI models through [OpenRouter](https://openrouter.ai), free ones unless you pick others. The app
-lists every model that can do the job, with prices. The command line has `--writer` and `--reviewer`.
+It uses AI models through [OpenRouter](https://openrouter.ai): DeepSeek V4.1 Flash writes, and MiMo V2.6
+Flash researches and reviews. The app lists every model that can do the job, with prices. The command
+line has `--writer` and `--reviewer`.
 
-With free models only the web search costs money: at most 0.3 cents an essay. They are often busy, so
-800 words takes about 30 minutes, sometimes more. Their providers may keep what you send them, so leave
-private things out of a topic.
+You can also pick **Free models** for either job (`free` on the command line). Then only the web search
+costs money: at most 0.3 cents an essay. Free models are often busy, so 800 words takes about 30 minutes,
+sometimes more. Their providers may keep what you send them, so leave private things out of a topic.
 
 ## The app
 
@@ -64,7 +65,7 @@ In one private file, `~/.config/autoessay/env`, the same way agent-hive does it.
 | `No key yet` | Run `autoessay keys add` |
 | `error 401` | The key is wrong or was deleted. Make a new one and add it |
 | `error 402` | Add credits, or raise the key's limit |
-| `error 429` | Every free model in the list was busy, or you used up the free requests for the day (50, or 1,000 once you have bought $10 of credit). Try again later |
+| `error 429` | The model was busy. With free models: all of them were, or you used up the free requests for the day (50, or 1,000 once you have bought $10 of credit). Try again later |
 | `answered in the wrong format twice` | Run it again. Finished stages stay in the essay's folder |
 
 ## More

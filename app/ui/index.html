@@ -17,8 +17,8 @@
       <section id="key-view" class="form" hidden>
         <h1>Connect to OpenRouter</h1>
         <p>
-          Autoessay writes with AI models from OpenRouter. It starts with free
-          models, and the web search costs less than a cent an essay. <a href="https://openrouter.ai/keys">Get a key</a>, then paste it here.
+          Autoessay writes with AI models from OpenRouter. You pay OpenRouter
+          for what each essay uses, or pick free models. <a href="https://openrouter.ai/keys">Get a key</a>, then paste it here.
         </p>
         <form id="key-form">
           <label for="key">OpenRouter key</label>
@@ -39,9 +39,15 @@
           </div>
           <div class="models">
             <label for="writer">Writer</label>
-            <select id="writer"><option value="">Free models (automatic)</option></select>
+            <select id="writer">
+              <option value="" data-paid="yes">DeepSeek V4.1 Flash (default)</option>
+              <option value="free">Free models (automatic)</option>
+            </select>
             <label for="reviewer">Researcher and reviewer</label>
-            <select id="reviewer"><option value="">Free models (automatic)</option></select>
+            <select id="reviewer">
+              <option value="" data-paid="yes">MiMo V2.6 Flash (default)</option>
+              <option value="free">Free models (automatic)</option>
+            </select>
           </div>
         </form>
         <p class="error" role="alert" hidden></p>

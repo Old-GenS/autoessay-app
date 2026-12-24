@@ -30,10 +30,10 @@ enum Command {
         topic: String,
         #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u32).range(100..=10_000))]
         words: u32,
-        /// The OpenRouter model that writes, like deepseek/deepseek-v4.1-flash. Free ones if left out
+        /// The OpenRouter model that writes, or "free" for free ones. DeepSeek V4.1 Flash if left out
         #[arg(long)]
         writer: Option<String>,
-        /// The OpenRouter model that researches, checks and reviews. Free ones if left out
+        /// The OpenRouter model that researches, checks and reviews, or "free". MiMo V2.6 Flash if left out
         #[arg(long)]
         reviewer: Option<String>,
     },
