@@ -6,7 +6,7 @@ pub mod write;
 
 /// Writes the essays unless the person picks a model. Never the same as [`EDITOR`], so nothing grades
 /// its own work.
-pub const WRITER: &str = "deepseek/deepseek-v4.1-flash";
+pub const WRITER: &str = "deepseek/deepseek-v4.1-flash-1214";
 /// Researches, outlines, checks and reviews unless the person picks a model.
 pub const EDITOR: &str = "xiaomi/mimo-v2.6-flash";
 

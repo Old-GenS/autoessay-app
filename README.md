@@ -4,7 +4,7 @@ Give it a topic. It researches the web, plans an argument, writes the essay and 
 against its sources. Then an expert, a general reader and an editor review it, and it revises. You get
 a Markdown essay with linked sources.
 
-It uses AI models through [OpenRouter](https://openrouter.ai): DeepSeek V4.1 Flash writes, and MiMo V2.6
+It uses AI models through [OpenRouter](https://openrouter.ai): DeepSeek V4.1 Flash 1214 writes, and MiMo V2.6
 Flash researches and reviews. The app lists every model that can do the job, with prices. The command
 line has `--writer` and `--reviewer`.
 
