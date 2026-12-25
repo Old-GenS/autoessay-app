@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::check::{Review, at_once, check_and_fix};
 use crate::openrouter::{Ask, OpenRouter, Source};
-use crate::panel::{Brief, Checked, Opinion, Revised, report, revise};
+use crate::panel::{Brief, Checked, Opinion, Revised, one_line, report, revise};
 use crate::papers::{self, Library};
 use crate::request::Request;
 use crate::slop::polish;
@@ -88,7 +88,9 @@ pub fn write_essay(
     let mut problem = None;
     if request.style.papers().is_some() {
         step("Looking for research papers");
-        (papers, problem) = library.find(client, request)?;
+        let found = library.find(client, request)?;
+        (papers, problem) = (found.papers, found.problem);
+        step(&format!("Searched for: {}", found.searches.join("; ")));
         if let Some(problem) = problem.as_ref().filter(|_| papers.is_empty()) {
             bail!(
                 "{problem}, and this style needs its research papers, so the essay stopped before the expensive part. \
@@ -226,7 +228,7 @@ pub fn write_essay(
     // The essay is finished and saved by now, so trouble here must not lose the run.
     let result = match polish(client, request, &notes, &thesis, &checked) {
         Ok(polished) => {
-            let list: Vec<String> = polished
+            let mut list: Vec<String> = polished
                 .changes
                 .iter()
                 .map(|change| match change.new.as_str() {
@@ -234,13 +236,14 @@ pub fn write_essay(
                     new => format!("- {} Now: {new}\n", change.old),
                 })
                 .collect();
+            list.extend(polished.kept.iter().map(|(old, why)| format!("- Not changed: {old} Why: {}\n", one_line(why))));
             if !polished.changes.is_empty() {
                 checked = polished.essay;
                 keep(&title, &checked, &opinions)?;
                 let sections: Vec<Section> = checked.iter().map(|(section, _)| section.clone()).collect();
                 show(Progress::Draft(&join(&sections)));
             }
-            let summary = format!("Fixed {} of {} flagged sentences.", polished.changes.len(), polished.flagged);
+            let summary = format!("Fixed {} of {} flagged sentences.", polished.changes.len(), polished.changes.len() + polished.kept.len());
             step(&summary);
             work(&list.concat());
             format!("{summary}\n\n{}", list.concat())
@@ -283,6 +286,7 @@ Be choosy. Most notes should be left out. For each section, plan:
 - {naming}
 A section needs an idea a reader could repeat to a friend. A list of findings is not one.
 {audience} Draw on several sources instead of leaning on one.{papers} If notes contradict each other about a fact, leave that fact out.
+Before you settle on a claim, look for notes that cut against it. If there are any, make the claim small enough to be true of all of them, or plan to name the strongest one and answer it. Never drop such a note silently, and never plan a general rule from one study when another found the opposite.
 
 Reply with only this JSON: {{"title": "...", "thesis": "...", "sections": [{{"heading": "...", "plan": "...", "words": 100}}]}}"#,
         topic = request.topic,
@@ -471,7 +475,7 @@ mod tests {
             let content = if body["tools"].is_array() {
                 "- Trees cool streets (https://a.example/x)\n- Shade cuts heat (https://doi.org/10.1/a)".to_string()
             } else if schema["searches"].is_object() {
-                json!({"searches": ["tree shade"]}).to_string()
+                json!({"searches": [{"subject": "tree shade", "angle": "streets"}]}).to_string()
             } else if schema["thesis"].is_object() {
                 let section = json!({"heading": "Shade", "plan": "p", "words": 100});
                 json!({"title": "Trees", "thesis": "H", "sections": [section, section, section]}).to_string()

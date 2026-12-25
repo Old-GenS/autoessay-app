@@ -40,6 +40,13 @@ pub struct Paper {
     summary: String,
 }
 
+pub struct Found {
+    pub papers: Vec<Paper>,
+    pub searches: Vec<String>,
+    /// What went wrong, if a search failed.
+    pub problem: Option<String>,
+}
+
 impl Library {
     pub fn new(key: Option<String>) -> Result<Self> {
         let http = reqwest::blocking::Client::builder().timeout(Duration::from_secs(30)).build()?;
@@ -63,13 +70,12 @@ impl Library {
         Self { get: Box::new(get) }
     }
 
-    /// Papers on the topic, and what went wrong if a search failed.
-    pub fn find(&self, client: &OpenRouter, request: &Request) -> Result<(Vec<Paper>, Option<String>)> {
+    pub fn find(&self, client: &OpenRouter, request: &Request) -> Result<Found> {
         let searches = choose_searches(client, request)?;
         let mut problem = None;
         let mut lists = Vec::new();
-        for search in searches {
-            match self.search(&search) {
+        for search in &searches {
+            match self.search_loosely(search) {
                 Ok(papers) => lists.push(papers),
                 Err(error) => {
                     problem = Some(format!("{error:#}"));
@@ -80,12 +86,18 @@ impl Library {
                 }
             }
         }
-        Ok((merge(lists), problem))
+        Ok(Found { papers: merge(lists), searches, problem })
     }
 
     /// Makes one search, which fails if the key is bad.
     pub fn test(&self) -> Result<()> {
         self.search("trees").map(drop)
+    }
+
+    /// Without the exact phrase if nothing has it.
+    fn search_loosely(&self, search: &str) -> Result<Vec<Paper>> {
+        let found = self.search(search)?;
+        if found.is_empty() { self.search(&search.replace('"', "")) } else { Ok(found) }
     }
 
     fn search(&self, search: &str) -> Result<Vec<Paper>> {
@@ -137,28 +149,48 @@ pub fn sources(papers: &[Paper]) -> Vec<Source> {
     papers.iter().map(|paper| Source { url: paper.url.clone(), title: paper.reference.clone() }).collect()
 }
 
-/// An index matches words, so it needs short searches in the words researchers use.
+/// An index matches words, so it needs short searches in the words researchers use. The subject is searched
+/// as an exact phrase. Without that, "prompt engineering office workers" finds studies of sit-stand desks.
 fn choose_searches(client: &OpenRouter, request: &Request) -> Result<Vec<String>> {
     let prompt = format!(
         "Essay topic: {topic}{wishes}\n\n\
-         Write 4 searches for an index of research papers, to find studies this essay can rest on. Each is 2 to 6 \
-         words that would appear in a paper's title or abstract, in the terms researchers use, with no quotes, \
-         years or operators. Cover different angles: the main effect, how it works, the strongest case against, and \
-         reviews of the research.\n\n\
-         Reply with only this JSON: {{\"searches\": [\"...\"]}}",
+         Write 4 searches for an index of research papers, to find studies this essay can rest on. Each has two parts:\n\
+         - subject: the essay's exact subject, 1 to 3 words, as researchers write it in a title. It is matched as an \
+         exact phrase, so use different names for the same subject across the searches if researchers do.\n\
+         - angle: 1 to 3 more words that narrow it down.\n\
+         If the topic or the notes say which people or setting the essay is about, use them as the angle of at least 2 \
+         searches, because other searches mostly find papers on the subject's inner workings. Stay away from anything the \
+         notes leave out. Cover the main effect, what people do with it, the strongest case against, and reviews of \
+         the research. No quotes, years or operators.\n\n\
+         Reply with only this JSON: {{\"searches\": [{{\"subject\": \"...\", \"angle\": \"...\"}}]}}",
         topic = request.topic,
         wishes = request.wishes(),
     );
+    let text = json!({"type": "string"});
+    let search = json!({
+        "type": "object",
+        "properties": {"subject": text, "angle": text},
+        "required": ["subject", "angle"],
+        "additionalProperties": false,
+    });
     let schema = json!({
         "type": "object",
-        "properties": {"searches": {"type": "array", "items": {"type": "string"}}},
+        "properties": {"searches": {"type": "array", "items": search}},
         "required": ["searches"],
         "additionalProperties": false,
     });
     client.ask_json(&client.editor, &prompt, schema, |reply| {
+        let part = |search: &Value, name: &str| {
+            let text = search[name].as_str().unwrap_or_default().replace('"', " ");
+            text.split_whitespace().collect::<Vec<_>>().join(" ")
+        };
         let searches = reply["searches"].as_array().context("no searches")?.iter();
-        let searches: Vec<String> =
-            searches.filter_map(|s| s.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(4).collect();
+        let searches: Vec<String> = searches
+            .map(|search| (part(search, "subject"), part(search, "angle")))
+            .filter(|(subject, _)| !subject.is_empty())
+            .map(|(subject, angle)| format!("\"{subject}\" {angle}").trim_end().to_string())
+            .take(4)
+            .collect();
         ensure!(!searches.is_empty(), "no searches");
         Ok(searches)
     })
@@ -244,16 +276,24 @@ pub mod tests {
     #[test]
     fn a_failed_search_is_reported_and_the_others_still_count() {
         let client = OpenRouter::with(|_, _| {
-            let content = json!({"searches": ["free transit", "down"]}).to_string();
+            let content = json!({"searches": [
+                {"subject": "free \"transit\"", "angle": "equity"}, {"subject": "rare", "angle": "phrase"}, {"subject": "down", "angle": ""}]}).to_string();
             Ok((200, json!({"choices": [{"message": {"content": content}}]}).to_string()))
         });
         let library = Library::with(|url| {
-            ensure!(!url.contains("search=down"), "OpenAlex answered HTTP 500");
-            assert!(url.contains("search=free+transit") && url.contains("is_retracted%3Afalse"), "{url}");
-            Ok(json!({"results": [work("Free transit", "10.1/a", 5)]}).to_string())
+            ensure!(!url.contains("search=%22down%22&"), "OpenAlex answered HTTP 500");
+            assert!(url.contains("is_retracted%3Afalse"), "{url}");
+            let results = if url.contains("search=%22free+transit%22+equity&") {
+                json!([work("Free transit", "10.1/a", 5)])
+            } else if url.contains("search=rare+phrase&") {
+                json!([work("Rare", "10.1/b", 5)])
+            } else {
+                json!([])
+            };
+            Ok(json!({"results": results}).to_string())
         });
-        let (papers, problem) = library.find(&client, &Request::default()).unwrap();
-        assert_eq!((papers.len(), problem.unwrap().as_str()), (1, "OpenAlex answered HTTP 500"));
+        let Found { papers, problem, .. } = library.find(&client, &Request::default()).unwrap();
+        assert_eq!((papers.len(), problem.unwrap().as_str()), (2, "OpenAlex answered HTTP 500"));
     }
 
     #[test]

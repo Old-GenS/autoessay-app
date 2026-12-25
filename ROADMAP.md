@@ -16,10 +16,10 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
    the defaults and the free models have written a real essay.
 7. **Style, reader level and notes for the writer.** Five styles, three reader levels, and notes that
    every step sees. One real essay so far: academic, for an informed reader, with notes.
-8. **Research papers** for academic, technical and policy essays, from OpenAlex. Tested against the live index
-   with fake model answers, not yet with a real essay. An optional free key keeps it working when OpenAlex is busy.
+8. **Research papers** for academic, technical and policy essays, from OpenAlex. One real essay so far: 6 of its 9
+   sources were papers, but most were too technical. The searches have been fixed since, and only tried with free models. An optional free key keeps it working when OpenAlex is busy.
 9. **Anti-slop check.** Code counts the patterns that make writing sound like AI, and only the flagged
-   sentences are rewritten. Tested on the finished essays and with fake answers, not yet with a real rewrite.
+   sentences are rewritten. In its first real essay it fixed 2 of 5. It now tries again and says why it left one.
 
 ## Compared with the first autoessay
 

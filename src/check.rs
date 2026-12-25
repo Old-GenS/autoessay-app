@@ -99,6 +99,7 @@ Check this section as a strict fact checker. Go through every statistic, study, 
 - the notes don't say it, or a number or detail differs from the notes
 - it claims more than the notes do, or compares different things from the ones the notes compare
 - the notes contradict each other about it
+- it is stated as settled or as a general rule, but another note found otherwise and the section doesn't say so. Name that note's number. A claim that already mentions the disagreement, or is worded as true only of one study, is fine
 - it cites a source number other than the one the notes give{memories}
 
 These need no source, so don't list them: the author's own reasoning and opinions, plain explanations of well-known terms, and examples that are clearly imagined.

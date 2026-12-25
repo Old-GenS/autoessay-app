@@ -55,12 +55,14 @@ Models are poor judges of what sounds like AI, so `src/slop.rs` finds it with fi
 
 The writer gets one request with all the flagged sentences. A rewrite is used only if it keeps every number, quote and
 source number, is about as long, and has none of these patterns itself. A sentence may be cut only if it has no
-such facts. Changed sections go through the check again, and one with more unsupported claims than before goes back.
-`revisions.md` lists every change. The reviewers don't see the essay again, so their scores are from just before the polish.
+such facts. A refused rewrite gets one more try, with the reason. Changed sections go through the check again, and a new
+sentence that fails it is undone, with the problem listed in `review.md`, since the old one probably shares it. `revisions.md` lists every change, and every sentence that stayed with the reason. The reviewers don't see the essay again, so their scores are from just before the polish.
 
 ## Keeping facts honest
 
 - If the web search finds no sources, the run stops. It never writes from memory instead.
+- Each paper search has the essay's subject as an exact phrase, plus a few words to narrow it, such as the people your
+  notes say it is about. If nothing has the exact phrase, it is searched as loose words.
 - Papers come from OpenAlex, which includes journals, arXiv, PubMed and working papers. Retracted papers and
   ones without an abstract or DOI are left out. A working paper and its journal version count as one.
 - Each of those styles says what papers are for: an academic essay rests on them, a policy brief uses them for
@@ -71,6 +73,8 @@ such facts. Changed sections go through the check again, and one with more unsup
 - A URL in the notes that the search did not return is marked "do not use". Leaving out "www." or the part
   after "?" is fine, unless that could mean two different pages.
 - A citation number that is not in the source list is removed.
+- The plan has to answer notes that cut against a claim, or make the claim smaller. The check lists a claim stated as a
+  general rule when another note found otherwise.
 - The check lists any statement the notes don't support or contradict each other about, and any wrong
   source number.
 

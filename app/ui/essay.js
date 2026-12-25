@@ -128,7 +128,7 @@ export function renderHistory({ essay, revisions, research, outline }, readDraft
     }
   });
   if (polish) {
-    const more = polish.changes.length ? { label: "What was changed", content: [bullets(polish.changes.map(clean))] } : null;
+    const more = polish.changes.length ? { label: "Sentence by sentence", content: [bullets(polish.changes.map(clean))] } : null;
     row("Polished", `the sentences that sound like AI. ${polish.result}`, more);
   }
   const out = [node("h2", "", "How this essay was made"), list];

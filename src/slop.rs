@@ -5,7 +5,7 @@
 use anyhow::Result;
 use regex::Regex;
 
-use crate::check::{at_once, check_section, count_words};
+use crate::check::{Claim, at_once, check_section, count_words};
 use crate::openrouter::{Ask, OpenRouter};
 use crate::panel::Checked;
 use crate::request::Request;
@@ -134,21 +134,42 @@ fn facts(text: &str) -> Vec<String> {
     facts
 }
 
-/// Whether `new` can take the place of `old`: the same facts, about the same length, and no slop of its own.
-fn acceptable(old: &str, new: &str, topic: &str) -> bool {
+/// Why `new` can't take the place of `old`, if it can't: it needs the same facts, about the same length, and no
+/// slop of its own.
+fn refuse(old: &str, new: &str, topic: &str) -> Option<String> {
     if new.is_empty() {
-        return facts(old).is_empty();
+        return (!facts(old).is_empty()).then(|| "it has facts in it, so it can't be cut".into());
+    }
+    if facts(old) != facts(new) {
+        return Some("the rewrite changed a number, quote or source".into());
+    }
+    if count_words(new) > count_words(old) * 5 / 4 + 3 {
+        return Some("the rewrite was too long".into());
+    }
+    if count_words(new) * 3 < count_words(old) {
+        return Some("the rewrite was too short".into());
     }
     let own = without_quotes(new);
     let habit = |pattern: &str| Regex::new(pattern).unwrap().is_match(&own);
+    if habit(CONTRAST) {
+        return Some("the rewrite was still a contrast like \"X rather than Y\" or \"not X but Y\"".into());
+    }
+    if habit(DASH) {
+        return Some("the rewrite still had a dash".into());
+    }
     let alone = Section { heading: String::new(), plan: String::new(), words: 0, text: new.to_string() };
-    facts(old) == facts(new)
-        && count_words(new) <= count_words(old) * 5 / 4 + 3
-        && count_words(new) * 3 >= count_words(old)
-        && !new.contains('\n')
-        && !habit(CONTRAST)
-        && !habit(DASH)
-        && find(&[alone], topic).is_empty()
+    find(&[alone], topic).pop().map(|flag| format!("the rewrite had {}", flag.why))
+}
+
+/// Whether the checker's claim is about this sentence. It is asked for exact words but may trim or shorten them.
+fn about(claim: &str, sentence: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        let words = Regex::new(r"[\p{L}\p{N}]+").unwrap();
+        words.find_iter(&text.to_lowercase()).map(|word| word.as_str().to_string()).collect()
+    };
+    let (claim, sentence) = (words(claim), words(sentence));
+    let shared = claim.iter().filter(|word| sentence.contains(word)).count();
+    !claim.is_empty() && shared * 3 >= claim.len().min(sentence.len()) * 2
 }
 
 /// A sentence and what took its place. Empty means it was cut.
@@ -160,11 +181,12 @@ pub struct Change {
 pub struct Polished {
     pub essay: Checked,
     pub changes: Vec<Change>,
-    /// How many sentences were flagged at the start.
-    pub flagged: usize,
+    /// Flagged sentences that stayed as they were, and why.
+    pub kept: Vec<(String, String)>,
 }
 
-/// Rewrite the flagged sentences and leave every other one alone. A section whose facts got worse goes back.
+/// Rewrite the flagged sentences and leave every other one alone. A refused rewrite gets one more try, and one
+/// that breaks a fact is undone.
 pub fn polish(
     client: &OpenRouter,
     request: &Request,
@@ -172,13 +194,82 @@ pub fn polish(
     thesis: &str,
     essay: &Checked,
 ) -> Result<Polished> {
-    let sections: Vec<Section> = essay.iter().map(|(section, _)| section.clone()).collect();
-    let flags = find(&sections, &request.topic);
-    if flags.is_empty() {
-        return Ok(Polished { essay: essay.clone(), changes: Vec::new(), flagged: 0 });
+    let mut sections: Vec<Section> = essay.iter().map(|(section, _)| section.clone()).collect();
+    let mut left: Vec<(Flag, String)> =
+        find(&sections, &request.topic).into_iter().map(|flag| (flag, "the writer skipped it".to_string())).collect();
+    let mut changes: Vec<(usize, Change)> = Vec::new();
+    for again in [false, true] {
+        if left.is_empty() {
+            break;
+        }
+        let answers = match rewrite(client, request, &sections, &left, again) {
+            Ok(answers) => answers,
+            // The first try is worth keeping.
+            Err(_) if again => break,
+            Err(error) => return Err(error),
+        };
+        let mut refused = Vec::new();
+        for (n, (flag, why)) in left.into_iter().enumerate() {
+            let Some(new) = answers.iter().find(|(number, _)| *number == n + 1).map(|(_, new)| new) else {
+                refused.push((flag, why));
+                continue;
+            };
+            if let Some(why) = refuse(&flag.sentence, new, &request.topic) {
+                refused.push((flag, why));
+                continue;
+            }
+            let text = &mut sections[flag.section].text;
+            *text = tidy(&text.replacen(&flag.sentence, new, 1));
+            changes.push((flag.section, Change { old: flag.sentence, new: new.clone() }));
+        }
+        left = refused;
     }
-    let list: Vec<String> =
-        flags.iter().enumerate().map(|(i, flag)| format!("{}. {}\nProblem: {}", i + 1, flag.sentence, flag.why)).collect();
+    let mut kept: Vec<(String, String)> = left.into_iter().map(|(flag, why)| (flag.sentence, why)).collect();
+
+    let mut checked = at_once(sections.into_iter().zip(essay).collect(), |(section, before)| {
+        if section.text == before.0.text {
+            return Ok(before.clone());
+        }
+        let review = check_section(client, request, notes, thesis, &section)?;
+        Ok((section, review))
+    })?;
+    // The rest of the text is what it was, so only a problem with a new sentence counts against the rewrite.
+    changes.retain(|(section, change)| {
+        let (Section { text, .. }, review) = &mut checked[*section];
+        let before = &essay[*section].1.unsupported;
+        let bad = |claim: &Claim| {
+            about(&claim.text, &change.new) && !before.iter().any(|old| about(&old.text, &change.old))
+        };
+        let Some(claim) = review.unsupported.iter().find(|claim| bad(claim)) else { return true };
+        if change.new.is_empty() || !text.contains(&change.new) {
+            return true;
+        }
+        kept.push((change.old.clone(), format!("the rewrite failed the fact check: {}", claim.why)));
+        *text = text.replacen(&change.new, &change.old, 1);
+        // A rewrite says the same thing, so the old sentence probably has the problem too. The review has to say so.
+        for claim in review.unsupported.iter_mut().filter(|claim| bad(claim)) {
+            claim.text = change.old.clone();
+        }
+        review.words = count_words(text);
+        false
+    });
+    let changes = changes.into_iter().map(|(_, change)| change).collect();
+    Ok(Polished { essay: checked, changes, kept })
+}
+
+/// One request for all the sentences. Returns each answer with its number, counted from 1. Empty means cut.
+fn rewrite(
+    client: &OpenRouter,
+    request: &Request,
+    sections: &[Section],
+    flags: &[(Flag, String)],
+    again: bool,
+) -> Result<Vec<(usize, String)>> {
+    let list = flags.iter().enumerate().map(|(i, (flag, refused))| {
+        let refused = if again { format!("\nYour last try was refused: {refused}.") } else { String::new() };
+        format!("{}. {}\nProblem: {}{refused}", i + 1, flag.sentence, flag.why)
+    });
+    let list: Vec<String> = list.collect();
     let prompt = format!(
         r#"This is {what}.
 
@@ -187,40 +278,20 @@ These sentences from it sound like AI wrote them:
 
 {list}
 
-Rewrite each one so it says the same thing plainly and still fits between its neighbours. Keep every number, quote and source number like [2] exactly as it is. Add no new facts and change no meaning. Use no dashes, and no "rather than" or "not X but Y". If a sentence adds nothing and has no number, quote or source number, answer CUT.
+Rewrite each one so it says the same thing plainly and still fits between its neighbours. Keep every number, quote and source number like [2] exactly as it is. Add no new facts and change no meaning. Use no dashes, and no "rather than" or "not X but Y": to lose a contrast, state only the half that matters. If a sentence adds nothing and has no number, quote or source number, answer CUT.
 
 Reply with one line per sentence and nothing else: its number, a full stop, and the new sentence or CUT."#,
         what = request.what(),
-        essay = join(&sections),
+        essay = join(sections),
         list = list.join("\n\n"),
     );
     let reply = client.ask(Ask { models: &client.writer, prompt: &prompt, ..Ask::default() })?.text;
-
     let line = Regex::new(r"(?m)^\s*(\d+)[.)]\s+(.+?)\s*$").unwrap();
-    let mut new = sections.clone();
-    let mut changes: Vec<(usize, Change)> = Vec::new();
-    for found in line.captures_iter(&reply) {
-        let Some(flag) = found[1].parse::<usize>().ok().and_then(|n| flags.get(n.wrapping_sub(1))) else { continue };
-        let sentence = if found[2].trim_end_matches('.') == "CUT" { "" } else { &found[2] };
-        let text = &mut new[flag.section].text;
-        if !text.contains(&flag.sentence) || !acceptable(&flag.sentence, sentence, &request.topic) {
-            continue;
-        }
-        *text = tidy(&text.replacen(&flag.sentence, sentence, 1));
-        changes.push((flag.section, Change { old: flag.sentence.clone(), new: sentence.to_string() }));
-    }
-
-    let checked = at_once(new.into_iter().zip(essay).collect(), |(section, before)| {
-        if section.text == before.0.text {
-            return Ok(before.clone());
-        }
-        let review = check_section(client, request, notes, thesis, &section)?;
-        let worse = review.unsupported.len() > before.1.unsupported.len();
-        Ok(if worse { before.clone() } else { (section, review) })
-    })?;
-    changes.retain(|(section, _)| checked[*section].0.text != essay[*section].0.text);
-    let changes = changes.into_iter().map(|(_, change)| change).collect();
-    Ok(Polished { essay: checked, changes, flagged: flags.len() })
+    let read = |found: regex::Captures| {
+        let new = if found[2].trim_end_matches('.') == "CUT" { "" } else { &found[2] };
+        Some((found[1].parse().ok()?, new.to_string()))
+    };
+    Ok(line.captures_iter(&reply).filter_map(read).collect())
 }
 
 /// Close the gap a cut sentence leaves.
@@ -233,6 +304,7 @@ fn tidy(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::EDITOR;
+    use crate::check::Review;
     use serde_json::json;
 
     fn section(text: &str) -> Section {
@@ -286,38 +358,37 @@ mod tests {
     #[test]
     fn a_rewrite_keeps_the_facts_and_brings_no_slop() {
         let old = "In 2024 it was pivotal, and \"huge\", for 40% of staff [2].";
-        let ok = |new| acceptable(old, new, "t");
+        let ok = |new| refuse(old, new, "t").is_none();
         assert!(ok("In 2024 it mattered, and was \"huge\", for 40% of staff [2]."));
         assert!(!ok("In 2024 it mattered, and was \"huge\", for 41% of staff [2]."), "a changed figure");
         assert!(!ok("In 2024 it mattered, and was \"huge\", for 40% of staff."), "a lost source");
         assert!(!ok("In 2024 it was \"huge\" rather than small for 40% of staff [2]."), "new slop");
         assert!(!ok(""), "facts can't be cut");
-        assert!(acceptable("No source here measures it.", "", "t"));
+        assert!(refuse("No source here measures it.", "", "t").is_none());
     }
 
-    /// Polishes two sections. The checker finds a problem in any text that has the word "wrong".
-    fn run(reply: &'static str) -> (Polished, String) {
+    /// Polishes two sections, answering each request for rewrites in turn. The checker finds a problem with
+    /// "Plan for wrong heat" and, always, one with "Keep that", which nobody changed.
+    fn run(replies: &[&str]) -> (Polished, String) {
+        let replies = std::sync::Mutex::new(replies.iter().map(|reply| reply.to_string()).collect::<Vec<_>>());
         let client = OpenRouter::with(move |_, body| {
             let body = body.unwrap();
             let content = if body["models"] == json!([EDITOR]) {
-                let bad = body["messages"].to_string().contains("wrong");
-                let claims = if bad { vec![json!({"claim": "x", "why": "y"})] } else { vec![] };
+                let mut claims = vec![json!({"claim": "Keep that.", "why": "noise"})];
+                if body["messages"].to_string().contains("wrong heat") {
+                    claims.push(json!({"claim": "Plan for wrong heat", "why": "not in the notes"}));
+                }
                 json!({"unsupported": claims}).to_string()
             } else {
-                reply.to_string()
+                replies.lock().unwrap().remove(0)
             };
             Ok((200, json!({"choices": [{"message": {"content": content}}]}).to_string()))
         });
-        let review = |section: &Section| {
-            let client = OpenRouter::with(|_, _| {
-                Ok((200, json!({"choices": [{"message": {"content": "{\"unsupported\": []}"}}]}).to_string()))
-            });
-            check_section(&client, &Request::default(), "n", "t", section).unwrap()
-        };
         let sections = [
             section("Shade is pivotal in towns [1]. Keep this. No source here measures it."),
             section("Heat is crucial to plan for [2]. Keep that."),
         ];
+        let review = |s: &Section| Review { unsupported: vec![], words: s.words, target: s.words, figures: 0, most_figures: 3 };
         let essay: Checked = sections.into_iter().map(|s| (s.clone(), review(&s))).collect();
         let polished = polish(&client, &Request::default(), "n", "t", &essay).unwrap();
         let texts: Vec<_> = polished.essay.iter().map(|(section, _)| section.text.clone()).collect();
@@ -325,16 +396,30 @@ mod tests {
     }
 
     #[test]
-    fn only_flagged_sentences_change_and_wrong_facts_are_undone() {
-        let (done, text) = run("1. Shade matters in towns [1].\n2. CUT\n3. Plan for heat [2].\n9. Extra.");
+    fn only_flagged_sentences_change_and_a_complaint_about_the_rest_undoes_nothing() {
+        let (done, text) = run(&["1. Shade matters in towns [1].\n2. CUT\n3. Plan for heat [2].\n9. Extra."]);
         assert_eq!(text, "Shade matters in towns [1]. Keep this. | Plan for heat [2]. Keep that.");
-        assert_eq!((done.flagged, done.changes.len()), (3, 3));
+        assert_eq!((done.changes.len(), done.kept.len()), (3, 0));
+        assert_eq!(done.essay[1].1.unsupported.len(), 1, "the complaint still reaches the review");
+    }
 
-        let (done, text) = run("1. Shade matters in towns.\n2. CUT\n3. Plan for wrong heat [2].");
-        assert_eq!(text, "Shade is pivotal in towns [1]. Keep this. | Heat is crucial to plan for [2]. Keep that.");
-        assert_eq!((done.flagged, done.changes.len()), (3, 1));
+    #[test]
+    fn a_refused_rewrite_gets_one_more_try() {
+        let (done, text) = run(&["1. Shade matters in towns.\n2. CUT\n3. Plan for heat [2].", "1. Shade matters in towns [1]."]);
+        assert!(text.starts_with("Shade matters in towns [1]. Keep this. |"));
+        assert_eq!((done.changes.len(), done.kept.len()), (3, 0));
 
-        let (done, _) = run("Sorry, I can't.");
-        assert_eq!((done.flagged, done.changes.len()), (3, 0));
+        let (done, _) = run(&["1. Shade matters in towns.\n2. CUT\n3. Plan for heat [2].", "Sorry."]);
+        assert_eq!(done.changes.len(), 2);
+        assert!(done.kept[0].1.contains("changed a number"), "{:?}", done.kept);
+    }
+
+    #[test]
+    fn a_rewrite_that_breaks_a_fact_is_undone_alone() {
+        let (done, text) = run(&["1. Shade matters in towns [1].\n2. CUT\n3. Plan for wrong heat [2]."]);
+        assert_eq!(text, "Shade matters in towns [1]. Keep this. | Heat is crucial to plan for [2]. Keep that.");
+        assert_eq!(done.kept, [("Heat is crucial to plan for [2].".into(), "the rewrite failed the fact check: not in the notes".into())]);
+        let claims: Vec<_> = done.essay[1].1.unsupported.iter().map(|claim| claim.text.as_str()).collect();
+        assert_eq!(claims, ["Keep that.", "Heat is crucial to plan for [2]."], "the reader still hears about it");
     }
 }

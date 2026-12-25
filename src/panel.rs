@@ -187,7 +187,7 @@ fn scores(opinions: &[Opinion]) -> String {
 }
 
 /// The app reads revisions.md and review.md line by line, so every point has to be on one line.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

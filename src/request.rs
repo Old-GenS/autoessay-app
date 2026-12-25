@@ -242,7 +242,7 @@ impl Request {
 Argument
 - Each section makes one claim that moves the essay forward. Give the evidence, then say in your own words what it means and why it matters. The thinking between the facts is the essay.
 - Use a few strong facts and explain them well. Never line up statistics or quotes one after another. {figures}
-- Take objections seriously and answer them. Put each study on the side it really supports, and never use one that backs the objection as the reply to it.
+- Take objections seriously and answer them. Put each study on the side it really supports, and never use one that backs the objection as the reply to it. Never state as settled, or as a general rule, what another note contradicts.
 - Write about the subject, never about the research behind the essay: nothing like "no source here measures" or "the evidence tracks". Where the evidence is thin, make a smaller claim instead of adding a caveat.
 
 Clarity
