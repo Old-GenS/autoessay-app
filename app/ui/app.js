@@ -250,20 +250,23 @@ $("topic").onkeydown = (event) => {
   event.preventDefault();
   $("new-form").requestSubmit();
 };
-$("key-form").onsubmit = async (event) => {
-  event.preventDefault();
-  const button = event.submitter ?? $("key-form").querySelector("button");
-  button.disabled = true;
-  try {
-    await invoke("add_key", { key: $("key").value });
-    $("key").value = "";
-    $("new").click();
-  } catch (error) {
-    show("key-view", String(error));
-  } finally {
-    button.disabled = false;
-  }
-};
+for (const form of document.querySelectorAll(".key-form")) {
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const [input, button] = [form.querySelector("input"), form.querySelector("button")];
+    button.disabled = true;
+    try {
+      await invoke("add_key", { service: form.dataset.service, key: input.value });
+      input.value = "";
+      // The papers key alone is not enough to start an essay.
+      if (await invoke("has_key")) $("new").click();
+    } catch (error) {
+      show("key-view", String(error));
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
 $("notes").onclick = () => showNotes($("history").hidden);
 $("save").onclick = async () => {
   try {

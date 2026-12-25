@@ -255,7 +255,7 @@ Style
 - Plain words, active verbs, varied sentence lengths, paragraphs of two to six sentences that lead into each other. No lists.
 - Don't announce what you are about to say.
 - The essay's last paragraph has to land. Say in your own words what it all adds up to and what follows for the reader, paying off the title. No new study, number or quote there, and no list of what was already said.
-- No filler or stock phrases: "delve", "landscape", "it is important to note", "moreover", "in conclusion", "the data tells the story", "deserves a direct answer". No "it isn't X, it's Y" more than once in an essay. Few dashes.
+- No filler or stock phrases: "delve", "landscape", "it is important to note", "moreover", "in conclusion", "the data tells the story", "deserves a direct answer". At most one "it isn't X, it's Y" or "X rather than Y" in an essay. Few dashes.
 
 Facts
 - Every statistic, study or quote must come from the notes, followed by its source number exactly as the notes give it, like [2]. Never invent a fact or a source number.

@@ -17,7 +17,9 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
 7. **Style, reader level and notes for the writer.** Five styles, three reader levels, and notes that
    every step sees. One real essay so far: academic, for an informed reader, with notes.
 8. **Research papers** for academic, technical and policy essays, from OpenAlex. Tested against the live index
-   with fake model answers, not yet with a real essay.
+   with fake model answers, not yet with a real essay. An optional free key keeps it working when OpenAlex is busy.
+9. **Anti-slop check.** Code counts the patterns that make writing sound like AI, and only the flagged
+   sentences are rewritten. Tested on the finished essays and with fake answers, not yet with a real rewrite.
 
 ## Compared with the first autoessay
 
@@ -45,8 +47,6 @@ The first app (`Old-GenS/autoessay`, branch `desktop-app`) set the flow. None of
 
 ## Next, in this order
 
-9. **Anti-slop check.** Code counts the patterns that make writing sound like AI, and only the flagged
-   sentences are rewritten. Models are poor judges of this, so it can't be left to the reviewers.
 10. **Deep research**, as a choice: read whole pages, and check facts against them instead of the notes.
 11. **More of its own for each style:** people and scenes for magazine, questions for you before a personal
     essay, official documentation for technical, official figures and compared options for policy.

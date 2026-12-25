@@ -45,9 +45,15 @@ export function readRevisions(revisions) {
   };
   const events = [];
   let cost = "";
+  let polish = null;
   for (const part of revisions.split("\n## ").slice(1)) {
     if (part.startsWith("Cost\n")) {
       cost = part.split("\n").slice(1).join(" ").trim();
+      continue;
+    }
+    if (part.startsWith("Polish\n")) {
+      const lines = part.split("\n").slice(1).filter(Boolean);
+      polish = { result: lines[0] ?? "", changes: lines.slice(1).map((line) => line.replace(/^- /, "")) };
       continue;
     }
     if (!part.startsWith("Round ")) {
@@ -65,12 +71,12 @@ export function readRevisions(revisions) {
     events.push({ kind: "rewrite", sections, voted: votes.length > 0, fans, kept: fans.length * 2 > votes.length });
     if (pieces.has("Reviews of the new version")) events.push(reviews(pieces.get("Reviews of the new version")));
   }
-  return { events, cost };
+  return { events, polish, cost };
 }
 
 /** The list above the essay that says how it was made. `readDraft` runs when someone asks for the first draft. */
 export function renderHistory({ essay, revisions, research, outline }, readDraft) {
-  const { events, cost } = readRevisions(revisions);
+  const { events, polish, cost } = readRevisions(revisions);
   const sources = readSources(essay).sources.size;
   const list = node("ol", "");
   const row = (title, text, more) => {
@@ -121,6 +127,10 @@ export function renderHistory({ essay, revisions, research, outline }, readDraft
       });
     }
   });
+  if (polish) {
+    const more = polish.changes.length ? { label: "What was changed", content: [bullets(polish.changes.map(clean))] } : null;
+    row("Polished", `the sentences that sound like AI. ${polish.result}`, more);
+  }
   const out = [node("h2", "", "How this essay was made"), list];
   if (cost) out.push(node("p", "", `It cost ${cost.replace(", ", " and took ")}.`));
   return out;

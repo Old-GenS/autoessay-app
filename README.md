@@ -1,7 +1,8 @@
 # autoessay
 
 Give it a topic. It researches the web, plans an argument, writes the essay and checks every section
-against its sources. Then an expert, a general reader and an editor review it, and it revises. You get
+against its sources. Then an expert, a general reader and an editor review it, and it revises. Last, the
+sentences that still sound like AI are rewritten. You get
 a Markdown essay with linked sources.
 
 It uses AI models through [OpenRouter](https://openrouter.ai): DeepSeek V4.1 Flash 1214 writes, and MiMo V2.6
@@ -15,7 +16,9 @@ costs money: at most 0.3 cents an essay. Free models are often busy, so 800 word
 sometimes more. Their providers may keep what you send them, so leave private things out of a topic.
 
 Academic, technical and policy essays also use research papers, found in [OpenAlex](https://openalex.org).
-It is free and needs no key, for about 25 essays a day. It gets a few search words made from your topic and
+It is free, and works without a key for about 25 essays a day, except when OpenAlex is busy. A
+[free key](https://openalex.org/settings/api-key) avoids that: add it under **Keys** in the app, or with
+`autoessay keys add openalex`. OpenAlex gets a few search words made from your topic and
 notes, never the text itself.
 
 ## The app
@@ -54,7 +57,7 @@ Without `--words` it aims for 1000. `--style`, `--reader` and `--notes` do the s
 |---|---|
 | `essay.md` | The finished essay |
 | `review.md` | What the three reviewers think of the finished essay, and any problem still left |
-| `revisions.md` | Every review, revision plan and vote along the way, and the cost |
+| `revisions.md` | Every review, revision plan and vote along the way, the sentences changed in the polish, and the cost |
 | `research.md` | The notes and every source found |
 | `outline.md` | The thesis and the plan |
 | `draft.md` | The first draft, before checks and revisions |
@@ -65,7 +68,7 @@ are listed there too.
 ## Where the key lives
 
 In one private file, `~/.config/autoessay/env`, the same way agent-hive does it.
-`OPENROUTER_API_KEY` in the environment wins over the file. A `.env` in the folder you run it from is used last.
+The OpenAlex key, if you add one, goes in the same file. `OPENROUTER_API_KEY` or `OPENALEX_API_KEY` in the environment wins over the file. A `.env` in the folder you run it from is used last.
 
 ## If something fails
 
@@ -75,6 +78,7 @@ In one private file, `~/.config/autoessay/env`, the same way agent-hive does it.
 | `error 401` | The key is wrong or was deleted. Make a new one and add it |
 | `error 402` | Add credits, or raise the key's limit |
 | `error 429` | The model was busy. With free models: all of them were, or you used up the free requests for the day (50, or 1,000 once you have bought $10 of credit). Try again later |
+| `OpenAlex is too busy` | Wait a few minutes, add a free OpenAlex key, or pick the magazine or personal essay style |
 | `answered in the wrong format twice` | Run it again. Finished stages stay in the essay's folder |
 
 ## More

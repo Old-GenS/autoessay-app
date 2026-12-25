@@ -11,9 +11,10 @@ use serde_json::{Value, json};
 
 use crate::check::{Review, at_once, check_and_fix};
 use crate::openrouter::{Ask, OpenRouter, Source};
-use crate::panel::{Brief, Checked, Opinion, report, revise};
+use crate::panel::{Brief, Checked, Opinion, Revised, report, revise};
 use crate::papers::{self, Library};
 use crate::request::Request;
+use crate::slop::polish;
 
 /// Goes with every request to write the last section.
 pub const ENDING: &str = "\n\nThis is the last section, so it has to end the essay. Give the final paragraph to that alone: \
@@ -37,7 +38,7 @@ struct Outline {
 }
 
 /// Every run goes through these in order. The app's window lists them too (app/ui/index.html).
-pub const STAGES: [&str; 5] = ["Research", "Plan", "Draft", "Fact check", "Review and rewrite"];
+pub const STAGES: [&str; 6] = ["Research", "Plan", "Draft", "Fact check", "Review and rewrite", "Polish"];
 
 /// What is happening during a run, for the command line or the app window to show.
 pub enum Progress<'a> {
@@ -88,6 +89,12 @@ pub fn write_essay(
     if request.style.papers().is_some() {
         step("Looking for research papers");
         (papers, problem) = library.find(client, request)?;
+        if let Some(problem) = problem.as_ref().filter(|_| papers.is_empty()) {
+            bail!(
+                "{problem}, and this style needs its research papers, so the essay stopped before the expensive part. \
+                 Try again in a few minutes, add a free OpenAlex key, or pick the magazine style, which doesn't use papers."
+            );
+        }
         step(&format!("Found {} papers", papers.len()));
         let list: Vec<&str> = papers.iter().map(|paper| paper.reference.as_str()).collect();
         work(&list.join("\n"));
@@ -211,9 +218,41 @@ pub fn write_essay(
     };
     stage(4);
     let log = folder.join("revisions.md");
-    let (checked, opinions) = revise(client, &brief, checked, &log, &keep, show)?;
+    let Revised { title, essay: mut checked, opinions } = revise(client, &brief, checked, &log, &keep, show)?;
+    let mut history = fs::read_to_string(&log)?;
+
+    stage(5);
+    step("Looking for sentences that sound like AI");
+    // The essay is finished and saved by now, so trouble here must not lose the run.
+    let result = match polish(client, request, &notes, &thesis, &checked) {
+        Ok(polished) => {
+            let list: Vec<String> = polished
+                .changes
+                .iter()
+                .map(|change| match change.new.as_str() {
+                    "" => format!("- Cut: {}\n", change.old),
+                    new => format!("- {} Now: {new}\n", change.old),
+                })
+                .collect();
+            if !polished.changes.is_empty() {
+                checked = polished.essay;
+                keep(&title, &checked, &opinions)?;
+                let sections: Vec<Section> = checked.iter().map(|(section, _)| section.clone()).collect();
+                show(Progress::Draft(&join(&sections)));
+            }
+            let summary = format!("Fixed {} of {} flagged sentences.", polished.changes.len(), polished.flagged);
+            step(&summary);
+            work(&list.concat());
+            format!("{summary}\n\n{}", list.concat())
+        }
+        Err(error) => {
+            let summary = format!("This step failed, so the essay stays as the reviewers left it: {error:#}");
+            step(&summary);
+            format!("{}\n", summary.replace('\n', " "))
+        }
+    };
+    history += &format!("\n## Polish\n\n{result}");
     let minutes = started.elapsed().as_secs().div_ceil(60).max(1);
-    let history = fs::read_to_string(&log)?;
     save("revisions.md", format!("{history}\n## Cost\n\n${:.2}, {minutes} min\n", client.spent()))?;
     let reviews = checked.into_iter().map(|(_, review)| review).collect();
     Ok(Finished { essay: folder.join("essay.md"), reviews, opinions })

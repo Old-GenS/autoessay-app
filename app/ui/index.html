@@ -10,20 +10,29 @@
     <nav aria-label="Essays">
       <button id="new" class="primary">New essay</button>
       <ul id="list"></ul>
-      <button id="change-key" class="quiet">Change key</button>
+      <button id="change-key" class="quiet">Keys</button>
     </nav>
 
     <main>
       <section id="key-view" class="form" hidden>
-        <h1>Connect to OpenRouter</h1>
+        <h1>Your keys</h1>
         <p>
           Autoessay writes with AI models from OpenRouter. You pay OpenRouter
           for what each essay uses, or pick free models. <a href="https://openrouter.ai/keys">Get a key</a>, then paste it here.
         </p>
-        <form id="key-form">
+        <form class="key-form" data-service="openrouter">
           <label for="key">OpenRouter key</label>
           <input id="key" type="password" autocomplete="off" spellcheck="false" required />
           <button class="primary">Save key</button>
+        </form>
+        <p>
+          Academic, technical and policy essays look up research papers in OpenAlex. That works without a key, except
+          when OpenAlex is busy. A <a href="https://openalex.org/settings/api-key">free OpenAlex key</a> avoids that.
+        </p>
+        <form class="key-form" data-service="openalex">
+          <label for="papers-key">OpenAlex key (optional)</label>
+          <input id="papers-key" type="password" autocomplete="off" spellcheck="false" required />
+          <button>Save key</button>
         </form>
         <p class="error" role="alert" hidden></p>
       </section>
@@ -78,6 +87,7 @@
           <li data-stage="Draft">Draft</li>
           <li data-stage="Fact check">Fact check</li>
           <li data-stage="Review and rewrite">Review and rewrite, up to twice</li>
+          <li data-stage="Polish">Polish</li>
         </ol>
         <p id="spent"></p>
         <ol id="steps" aria-live="polite"></ol>

@@ -9,6 +9,7 @@
 | Check | Editor | Every section is compared with the notes. One with problems is rewritten once, and the better version is kept |
 | Review | Editor | An expert, a reader like the one the essay is for, and an editor each read the whole essay, score it and list its worst problems |
 | Revise | Both | See below. Up to 2 rounds |
+| Polish | Both | Code finds the sentences that sound like AI, and only those are rewritten. See below |
 | Finish | None | Citations are renumbered in reading order and unused sources are dropped |
 
 The default writer and editor are set in `src/lib.rs`, and a picked model is used alone. The pick
@@ -42,6 +43,21 @@ It stops early if every reviewer gives 8 out of 10. The scores hardly move betwe
 votes decide, not the scores. The essay is saved after each review, so a run that fails while
 revising still leaves its best version.
 
+## The polish
+
+Models are poor judges of what sounds like AI, so `src/slop.rs` finds it with fixed patterns:
+
+- Always flagged: stock words and phrases, talk about the essay's own research ("no source here measures"),
+  comments tacked on the end (", highlighting the need for"), and questions asked only to answer them.
+- Flagged when it becomes a habit, which is more than one per 400 words: contrasts ("X rather than Y", "not X but Y")
+  and dashes.
+- Never flagged: words inside quotes, and words from your topic.
+
+The writer gets one request with all the flagged sentences. A rewrite is used only if it keeps every number, quote and
+source number, is about as long, and has none of these patterns itself. A sentence may be cut only if it has no
+such facts. Changed sections go through the check again, and one with more unsupported claims than before goes back.
+`revisions.md` lists every change. The reviewers don't see the essay again, so their scores are from just before the polish.
+
 ## Keeping facts honest
 
 - If the web search finds no sources, the run stops. It never writes from memory instead.
@@ -49,7 +65,9 @@ revising still leaves its best version.
   ones without an abstract or DOI are left out. A working paper and its journal version count as one.
 - Each of those styles says what papers are for: an academic essay rests on them, a policy brief uses them for
   what an option achieves, and a technical article for what works better.
-- If a paper search fails, the run goes on with what it has, and `research.md` says so.
+- When OpenAlex is busy it turns away searches without a key and asks for a wait of up to a minute. The app waits and
+  tries again twice. If no paper search works, the run stops there, which costs a fraction of a cent.
+- If only some paper searches fail, the run goes on with what it has, and `research.md` says so.
 - A URL in the notes that the search did not return is marked "do not use". Leaving out "www." or the part
   after "?" is fine, unless that could mean two different pages.
 - A citation number that is not in the source list is removed.
@@ -73,10 +91,11 @@ has too many figures in one paragraph.
 |---|---|
 | `main.rs` | Commands |
 | `lib.rs` | The default models and the free ones |
-| `key.rs` | Finds and saves the key |
+| `key.rs` | Finds, tests and saves the keys |
 | `openrouter.rs` | The only code that talks to OpenRouter |
 | `request.rs` | What the person asked for: style, reader and notes, and the rules each one brings |
 | `papers.rs` | Finds research papers. The only code that talks to OpenAlex |
+| `slop.rs` | Finds sentences that sound like AI and has them rewritten |
 | `write.rs` | Research, outline, draft, sources |
 | `check.rs` | Checks a section's facts and length, and fixes it |
 | `panel.rs` | The three reviewers, revision and `review.md` |

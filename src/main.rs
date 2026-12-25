@@ -2,8 +2,8 @@ use std::io::{IsTerminal, Read};
 use std::path::Path;
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, bail};
-use autoessay::key::{find_key, keys_file, save_key};
+use anyhow::{Context, Result};
+use autoessay::key::{Service, add_key, find_key};
 use autoessay::openrouter::{Ask, OpenRouter};
 use autoessay::panel::Opinion;
 use autoessay::papers::Library;
@@ -20,7 +20,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Manage your OpenRouter key
+    /// Manage your keys
     Keys {
         #[command(subcommand)]
         action: Keys,
@@ -52,12 +52,16 @@ enum Command {
 #[derive(Subcommand)]
 enum Keys {
     /// Paste your key: it is tested, then saved
-    Add,
+    Add {
+        /// openalex is optional: a free key for finding research papers
+        #[arg(value_enum, default_value = "openrouter")]
+        service: Service,
+    },
 }
 
 fn main() -> ExitCode {
     let done = match Cli::parse().command {
-        Command::Keys { action: Keys::Add } => add_key(),
+        Command::Keys { action: Keys::Add { service } } => paste_key(service),
         Command::Check => check(),
         Command::Write { topic, words, style, reader, notes, writer, reviewer } => {
             write(&Request { topic, words: words as usize, style, reader, notes }, writer, reviewer)
@@ -73,27 +77,24 @@ fn main() -> ExitCode {
 }
 
 fn connect() -> Result<(OpenRouter, String)> {
-    let (key, source) = find_key()?.context("No key yet. Run: autoessay keys add")?;
+    let (key, source) = find_key(Service::OpenRouter)?.context("No key yet. Run: autoessay keys add")?;
     Ok((OpenRouter::new(&key)?, source))
 }
 
-fn add_key() -> Result<()> {
+fn paste_key(service: Service) -> Result<()> {
     let key = if std::io::stdin().is_terminal() {
-        rpassword::prompt_password("Paste the OpenRouter API key (it stays hidden), then press Return: ")?
+        rpassword::prompt_password(format!("Paste the {service:?} API key (it stays hidden), then press Return: "))?
     } else {
         let mut piped = String::new();
         std::io::stdin().read_to_string(&mut piped)?;
         piped
     };
-    let key = key.trim();
-    if key.is_empty() {
-        bail!("No key given.");
-    }
-    OpenRouter::new(key)?.key_info().context("Nothing was saved")?;
-    let file = keys_file()?;
-    save_key(&file, key)?;
+    let file = add_key(service, &key).context("Nothing was saved")?;
     println!("The key works. Saved it to {}", file.display());
-    check()
+    match service {
+        Service::OpenRouter => check(),
+        Service::OpenAlex => Ok(()),
+    }
 }
 
 /// Prove the connection works, one step at a time.
@@ -124,7 +125,8 @@ fn write(request: &Request, writer: Option<String>, reviewer: Option<String>) ->
             _ => {}
         }
     };
-    let Finished { essay, reviews, opinions } = write_essay(&client, &Library::new()?, request, &folder, &show).with_context(|| {
+    let library = Library::new(find_key(Service::OpenAlex)?.map(|(key, _)| key))?;
+    let Finished { essay, reviews, opinions } = write_essay(&client, &library, request, &folder, &show).with_context(|| {
         let (folder, spent) = (folder.display(), client.spent());
         format!("Anything finished so far is in {folder} (${spent:.4} spent)")
     })?;

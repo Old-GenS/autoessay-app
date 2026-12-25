@@ -2,7 +2,7 @@
 //! Uses your OpenRouter key and costs about a cent: `cargo test --test planted_errors -- --ignored`
 
 use autoessay::check::{check_section, count_words};
-use autoessay::key::find_key;
+use autoessay::key::{Service, find_key};
 use autoessay::openrouter::OpenRouter;
 use autoessay::request::Request;
 use autoessay::write::Section;
@@ -22,7 +22,7 @@ that benefits may fade [2]. Still, a policy that most employers choose to keep d
 #[test]
 #[ignore = "calls the real OpenRouter"]
 fn the_editor_catches_planted_errors() {
-    let (key, _) = find_key().unwrap().expect("no key: run autoessay keys add");
+    let (key, _) = find_key(Service::OpenRouter).unwrap().expect("no key: run autoessay keys add");
     let client = OpenRouter::new(&key).unwrap();
     let cases = [
         ("nothing planted", GOOD.to_string(), None),

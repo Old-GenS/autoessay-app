@@ -1,14 +1,15 @@
 //! Finds research papers in OpenAlex, a free index of published research. It includes journals, arXiv,
-//! PubMed and working papers. It needs no key for about 100 searches a day.
+//! PubMed and working papers. It needs no key for about 100 searches a day, but turns those
+//! searches away when it is busy. A free key avoids that.
 
 use std::collections::HashSet;
+use std::thread::sleep;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::Url;
 use serde_json::{Value, json};
 
-use crate::check::at_once;
 use crate::openrouter::{OpenRouter, Source};
 use crate::request::Request;
 
@@ -17,6 +18,10 @@ const PER_SEARCH: usize = 8;
 const MOST_PAPERS: usize = 20;
 /// Characters of an abstract. Some records hold a whole report there.
 const LONGEST_ABSTRACT: usize = 1800;
+
+/// Seconds. OpenAlex asks for 10 to 60 when it is busy.
+const LONGEST_WAIT: u64 = 60;
+const TRIES: u32 = 3;
 
 /// Fetches a URL and returns the reply's text.
 type Get = Box<dyn Fn(&str) -> Result<String> + Send + Sync>;
@@ -36,17 +41,20 @@ pub struct Paper {
 }
 
 impl Library {
-    pub fn new() -> Result<Self> {
+    pub fn new(key: Option<String>) -> Result<Self> {
         let http = reqwest::blocking::Client::builder().timeout(Duration::from_secs(30)).build()?;
         Ok(Self::with(move |url| {
-            let reply = http.get(url).send().context("Could not reach OpenAlex")?;
-            let status = reply.status();
-            let text = reply.text().context("The connection to OpenAlex dropped")?;
-            match status.as_u16() {
-                200 => Ok(text),
-                429 => bail!("OpenAlex has no free searches left today"),
-                _ => bail!("OpenAlex answered HTTP {status}"),
-            }
+            let fetch = || {
+                let mut request = http.get(url);
+                if let Some(key) = &key {
+                    request = request.bearer_auth(key);
+                }
+                let reply = request.send().context("Could not reach OpenAlex")?;
+                let wait = reply.headers().get("retry-after").and_then(|wait| wait.to_str().ok()?.parse().ok());
+                let status = reply.status().as_u16();
+                Ok(Reply { status, wait, text: reply.text().context("The connection to OpenAlex dropped")? })
+            };
+            patiently(fetch, |seconds| sleep(Duration::from_secs(seconds)))
         }))
     }
 
@@ -58,16 +66,26 @@ impl Library {
     /// Papers on the topic, and what went wrong if a search failed.
     pub fn find(&self, client: &OpenRouter, request: &Request) -> Result<(Vec<Paper>, Option<String>)> {
         let searches = choose_searches(client, request)?;
-        let found = at_once(searches, |search| Ok(self.search(&search)))?;
         let mut problem = None;
         let mut lists = Vec::new();
-        for result in found {
-            match result {
+        for search in searches {
+            match self.search(&search) {
                 Ok(papers) => lists.push(papers),
-                Err(error) => problem = Some(format!("{error:#}")),
+                Err(error) => {
+                    problem = Some(format!("{error:#}"));
+                    // The index is down, so the other searches would only wait for nothing.
+                    if lists.is_empty() {
+                        break;
+                    }
+                }
             }
         }
         Ok((merge(lists), problem))
+    }
+
+    /// Makes one search, which fails if the key is bad.
+    pub fn test(&self) -> Result<()> {
+        self.search("trees").map(drop)
     }
 
     fn search(&self, search: &str) -> Result<Vec<Paper>> {
@@ -81,6 +99,30 @@ impl Library {
         let results = reply["results"].as_array().context("OpenAlex sent no results list")?;
         Ok(results.iter().filter_map(read_paper).collect())
     }
+}
+
+struct Reply {
+    status: u16,
+    /// Seconds OpenAlex asks us to wait before trying again.
+    wait: Option<u64>,
+    text: String,
+}
+
+/// OpenAlex turns searches without a key away for a few seconds when it is busy, and says how long to wait.
+/// A long wait means the day's free searches are used up.
+fn patiently(fetch: impl Fn() -> Result<Reply>, wait: impl Fn(u64)) -> Result<String> {
+    for tried in 1.. {
+        let reply = fetch()?;
+        match (reply.status, reply.wait) {
+            (200, _) => return Ok(reply.text),
+            (429, Some(seconds)) if seconds > LONGEST_WAIT => bail!("OpenAlex has no free searches left today"),
+            (429 | 500.., seconds) if tried < TRIES => wait(seconds.unwrap_or(10).min(LONGEST_WAIT) + 1),
+            (429 | 500.., _) => bail!("OpenAlex is too busy right now"),
+            (401, _) => bail!("OpenAlex does not accept this key"),
+            (status, _) => bail!("OpenAlex answered HTTP {status}"),
+        }
+    }
+    unreachable!()
 }
 
 /// The papers, for the researcher to read.
@@ -212,5 +254,22 @@ pub mod tests {
         });
         let (papers, problem) = library.find(&client, &Request::default()).unwrap();
         assert_eq!((papers.len(), problem.unwrap().as_str()), (1, "OpenAlex answered HTTP 500"));
+    }
+
+    #[test]
+    fn a_busy_index_is_asked_again_but_not_forever() {
+        let run = |replies: &[(u16, Option<u64>)]| {
+            let (replies, waited) = (std::cell::RefCell::new(replies.to_vec()), std::cell::RefCell::new(Vec::new()));
+            let fetch = || {
+                let (status, wait) = replies.borrow_mut().remove(0);
+                Ok(Reply { status, wait, text: "papers".into() })
+            };
+            let result = patiently(fetch, |seconds| waited.borrow_mut().push(seconds));
+            (result.map_err(|error| error.to_string()), waited.into_inner())
+        };
+        assert_eq!(run(&[(429, Some(11)), (429, None), (200, None)]), (Ok("papers".into()), vec![12, 11]));
+        assert_eq!(run(&[(429, Some(40_000))]), (Err("OpenAlex has no free searches left today".into()), vec![]));
+        assert_eq!(run(&[(503, Some(60)); 3]), (Err("OpenAlex is too busy right now".into()), vec![61; 2]));
+        assert_eq!(run(&[(401, None)]).0, Err("OpenAlex does not accept this key".into()));
     }
 }

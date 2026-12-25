@@ -40,8 +40,8 @@ h1 { font-size: 24px; line-height: 1.25; margin: 0 0 12px; }
 .form p { color: var(--soft); }
 .form p.error { color: var(--bad); }
 .form input, .form textarea { padding: 9px 12px; border: 1px solid #b4c5bf; border-radius: 6px; background: #fff; }
-#key-form { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; margin-top: 24px; }
-#key-form label { grid-column: 1 / -1; font-weight: 600; }
+.key-form { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; margin-top: 24px; }
+.key-form label { grid-column: 1 / -1; font-weight: 600; }
 .ask { display: block; font: 600 28px/1.2 var(--serif); margin-bottom: 16px; }
 #topic { display: block; width: 100%; resize: vertical; font: 20px/1.45 var(--serif); }
 .row { display: flex; align-items: center; gap: 10px; margin: 14px 0 22px; }

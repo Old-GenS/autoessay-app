@@ -85,6 +85,12 @@ pub type Keep<'a> = dyn Fn(&str, &Checked, &[Opinion]) -> Result<()> + 'a;
 
 pub type Checked = Vec<(Section, Review)>;
 
+pub struct Revised {
+    pub title: String,
+    pub essay: Checked,
+    pub opinions: Vec<Opinion>,
+}
+
 /// Review and revise until the reviewers are satisfied or the rounds run out.
 /// `log` gets everything the reviewers said and decided. `keep` gets the first version and each better one.
 pub fn revise(
@@ -94,7 +100,7 @@ pub fn revise(
     log: &Path,
     keep: &Keep,
     show: &dyn Fn(Progress),
-) -> Result<(Checked, Vec<Opinion>)> {
+) -> Result<Revised> {
     // A revision can bring a better title.
     let mut brief = brief.clone();
     let mut history = String::from("# Revisions\n");
@@ -168,7 +174,7 @@ pub fn revise(
         record(format!("\n### Reviews of the new version\n\n{}", describe(&opinions)))?;
         keep(&brief.title, &essay, &opinions)?;
     }
-    Ok((essay, opinions))
+    Ok(Revised { title: brief.title, essay, opinions })
 }
 
 fn texts(essay: &Checked) -> Vec<Section> {
@@ -537,7 +543,7 @@ mod tests {
         let log = std::env::temp_dir().join(format!("autoessay-log-{}-{n}", std::process::id()));
         let request = Request::default();
         let brief = Brief { request: &request, title: "T".into(), thesis: "H", notes: "N" };
-        let (essay, opinions) = revise(&client, &brief, vec![part("One"), part("Two")], &log, &|_, _, _| Ok(()), &|_| ()).unwrap();
+        let Revised { essay, opinions, .. } = revise(&client, &brief, vec![part("One"), part("Two")], &log, &|_, _, _| Ok(()), &|_| ()).unwrap();
         let history = fs::read_to_string(&log).unwrap();
         fs::remove_file(log).unwrap();
         (essay, opinions, history)

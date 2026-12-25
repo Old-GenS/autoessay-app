@@ -4,6 +4,7 @@ pub mod openrouter;
 pub mod panel;
 pub mod papers;
 pub mod request;
+pub mod slop;
 pub mod write;
 
 /// Writes the essays unless the person picks a model. Never the same as [`EDITOR`], so nothing grades

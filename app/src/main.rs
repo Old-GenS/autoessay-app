@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail, ensure};
-use autoessay::key::{find_key, keys_file, save_key};
+use autoessay::key::{self, Service, find_key};
 use autoessay::openrouter::{Model, OpenRouter};
 use autoessay::papers::Library;
 use autoessay::request::{Reader, Request, Style};
@@ -69,19 +69,12 @@ fn folder(essays: &Path, id: &str) -> Result<PathBuf> {
 
 #[tauri::command]
 async fn has_key() -> Result<bool, String> {
-    background(|| Ok(find_key()?.is_some())).await
+    background(|| Ok(find_key(Service::OpenRouter)?.is_some())).await
 }
 
-/// Test the key with OpenRouter, and save it only if it works.
 #[tauri::command]
-async fn add_key(key: String) -> Result<(), String> {
-    background(move || {
-        let key = key.trim();
-        ensure!(!key.is_empty(), "Paste your key first.");
-        OpenRouter::new(key)?.key_info()?;
-        save_key(&keys_file()?, key)
-    })
-    .await
+async fn add_key(service: Service, key: String) -> Result<(), String> {
+    background(move || key::add_key(service, &key).map(drop)).await
 }
 
 #[tauri::command]
@@ -145,8 +138,9 @@ async fn write(
         let topic = topic.trim().to_string();
         ensure!(!topic.is_empty(), "Type a topic first.");
         ensure!((100..=10_000).contains(&words), "The length has to be between 100 and 10,000 words.");
-        let (key, _) = find_key()?.context("Add your OpenRouter key first.")?;
+        let (key, _) = find_key(Service::OpenRouter)?.context("Add your OpenRouter key first.")?;
         let client = OpenRouter::new(&key)?.choose(writer, reviewer)?;
+        let library = Library::new(find_key(Service::OpenAlex)?.map(|(key, _)| key))?;
         let folder = essay_folder(&essays(&app)?, &topic);
         let show = |progress: Progress| {
             let update = match progress {
@@ -159,7 +153,7 @@ async fn write(
             let _ = updates.send(update);
             let _ = updates.send(Update::Spent(client.spent()));
         };
-        write_essay(&client, &Library::new()?, &Request { topic, words, style, reader, notes }, &folder, &show)?;
+        write_essay(&client, &library, &Request { topic, words, style, reader, notes }, &folder, &show)?;
         Ok(folder.file_name().context("The essay has no folder")?.to_string_lossy().into_owned())
     })
     .await;
