@@ -9,6 +9,8 @@ Read `README.md`, `docs/HOW_IT_WORKS.md` and `ROADMAP.md` first. They are short.
 - Passing tests don't prove it works, because they use fake answers. Before you say something works,
   run it against the real OpenRouter and read the output.
 - This is a fresh start. Don't open, copy or port code from the old `Old-GenS/autoessay` repo.
+- Build and test on the machine you're on first. Use the GitHub workflow (`.github/workflows/build.yml`)
+  for any system you can't reach.
 - Say plainly what you did not check.
 
 ## Keys

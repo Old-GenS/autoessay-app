@@ -1,0 +1,35 @@
+name: Build for Mac and Windows
+
+# Started by hand from the Actions page. It also runs on a pull request that changes this file.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/build.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Mac, runner: macos-latest, bundle: dmg }
+          - { system: Windows, runner: windows-latest, bundle: nsis }
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Offline tests
+        run: cargo test --workspace --locked
+      - name: Build the app
+        working-directory: app
+        run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundle }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Autoessay-${{ matrix.system }}
+          path: target/release/bundle/${{ matrix.bundle }}/*.${{ matrix.system == 'Mac' && 'dmg' || 'exe' }}
+          if-no-files-found: error
+          retention-days: 7
