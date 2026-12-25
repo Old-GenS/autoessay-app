@@ -2,6 +2,7 @@ pub mod check;
 pub mod key;
 pub mod openrouter;
 pub mod panel;
+pub mod papers;
 pub mod request;
 pub mod write;
 

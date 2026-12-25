@@ -83,6 +83,24 @@ impl Style {
         }
     }
 
+    /// How to use research papers. None for the styles that don't look for any.
+    pub fn papers(self) -> Option<&'static str> {
+        match self {
+            Style::Magazine | Style::PersonalEssay => None,
+            Style::Academic => Some(
+                "Rest the argument on the research papers. Use web pages only for events and for facts no paper has.",
+            ),
+            Style::Technical => Some(
+                "Use research papers for claims about what works or performs better, and web pages, official \
+                 documentation first, for how things work.",
+            ),
+            Style::PolicyBrief => Some(
+                "Use research papers for what an option achieves, and official figures and reports for its cost and \
+                 the situation now.",
+            ),
+        }
+    }
+
     /// Where an essay like this gets published, for the reviewers' scale.
     pub fn outlet(self) -> &'static str {
         match self {

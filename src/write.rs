@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::check::{Review, at_once, check_and_fix};
 use crate::openrouter::{Ask, OpenRouter, Source};
 use crate::panel::{Brief, Checked, Opinion, report, revise};
+use crate::papers::{self, Library};
 use crate::request::Request;
 
 /// Goes with every request to write the last section.
@@ -65,6 +66,7 @@ pub fn essay_folder(parent: &Path, topic: &str) -> PathBuf {
 /// Write the essay into `folder`, saving each stage as it finishes.
 pub fn write_essay(
     client: &OpenRouter,
+    library: &Library,
     request: &Request,
     folder: &Path,
     show: &dyn Fn(Progress),
@@ -81,6 +83,28 @@ pub fn write_essay(
     };
 
     stage(0);
+    let mut papers = Vec::new();
+    let mut problem = None;
+    if request.style.papers().is_some() {
+        step("Looking for research papers");
+        (papers, problem) = library.find(client, request)?;
+        step(&format!("Found {} papers", papers.len()));
+        let list: Vec<&str> = papers.iter().map(|paper| paper.reference.as_str()).collect();
+        work(&list.join("\n"));
+        if let Some(problem) = &problem {
+            step(&format!("Some paper searches failed: {problem}"));
+        }
+    }
+    let reading = match request.style.papers() {
+        Some(how) if !papers.is_empty() => format!(
+            "\n\n{how} When a web page reports on a study, use the study itself if it is below. Skip papers that \
+             don't fit the topic. Judge the rest: a well-cited paper or a review usually beats an uncited one, but a \
+             new paper has had no time to be cited. You only have the abstracts, so claim no more than they say. \
+             Cite a paper by its URL, exactly as given.\n\nResearch papers:\n\n{}",
+            papers::describe(&papers)
+        ),
+        _ => String::new(),
+    };
     step("Researching the web");
     let prompt = format!(
         "Research this essay topic by searching the web: {topic}{wishes}\n\n\
@@ -90,7 +114,7 @@ pub fn write_essay(
          one specific fact, figure or argument per bullet, with its year, and end each bullet with \
          the full URL of the page it came from in parentheses. Include real examples and the \
          reasons behind the figures, not only the figures. When a number compares two things, name \
-         both. If two pages disagree, say so. Keep the 30 most useful bullets at most. Only use what the pages say.",
+         both. If two pages disagree, say so. Keep the 30 most useful bullets at most. Only use what the pages say.{reading}",
         topic = request.topic,
         wishes = request.wishes(),
         what = request.what(),
@@ -102,16 +126,29 @@ pub fn write_essay(
     }]);
     let ask = Ask { models: &client.editor, prompt: &prompt, tools: Some(web_search), ..Ask::default() };
     let found = client.ask(ask)?;
-    if found.sources.is_empty() {
-        bail!("The web search returned no sources, so there is nothing to cite.");
+    // Papers come first, so one line can say which numbers are papers.
+    let mut sources = papers::sources(&papers);
+    for page in found.sources {
+        if !sources.iter().any(|source| source.url == page.url) {
+            sources.push(page);
+        }
     }
-    let notes = number_sources(&found.text, &found.sources);
+    if sources.is_empty() {
+        bail!("The search returned no sources, so there is nothing to cite.");
+    }
+    let mut notes = number_sources(&found.text, &sources);
+    if !papers.is_empty() {
+        notes += &format!("\n\nSources [1] to [{}] are research papers. Any others are web pages.", papers.len());
+    }
     let mut listing = String::new();
-    for (i, source) in found.sources.iter().enumerate() {
+    for (i, source) in sources.iter().enumerate() {
         listing += &format!("[{}] {}: {}\n", i + 1, source.title, source.url);
     }
+    if let Some(problem) = problem {
+        listing += &format!("\nSome paper searches failed: {problem}\n");
+    }
     save("research.md", format!("{notes}\n\n## Sources\n\n{listing}"))?;
-    step(&format!("Found {} sources", found.sources.len()));
+    step(&format!("Found {} sources", sources.len()));
     work(&format!("{}\n\nNotes\n\n{notes}", listing.trim()));
 
     stage(1);
@@ -170,7 +207,7 @@ pub fn write_essay(
     let keep = |title: &str, essay: &Checked, opinions: &[Opinion]| {
         save("review.md", report(essay, opinions))?;
         let sections: Vec<Section> = essay.iter().map(|(section, _)| section.clone()).collect();
-        save("essay.md", format!("# {title}\n\n{}", finish_sources(&join(&sections), &found.sources)))
+        save("essay.md", format!("# {title}\n\n{}", finish_sources(&join(&sections), &sources)))
     };
     stage(4);
     let log = folder.join("revisions.md");
@@ -189,6 +226,7 @@ pub(crate) fn join(sections: &[Section]) -> String {
 fn outline(client: &OpenRouter, request: &Request, notes: &str) -> Result<Outline> {
     let words = request.words;
     let (naming, audience) = request.reader.planning();
+    let papers = request.style.papers().map(|how| format!(" {how}")).unwrap_or_default();
     // Short sections leave no room to explain anything.
     let most = (words / 200).clamp(3, 8);
     let prompt = format!(
@@ -205,7 +243,7 @@ Be choosy. Most notes should be left out. For each section, plan:
 - what the evidence means, in plain words, and an example or comparison that makes it concrete
 - {naming}
 A section needs an idea a reader could repeat to a friend. A list of findings is not one.
-{audience} Draw on several sources instead of leaning on one. If notes contradict each other about a fact, leave that fact out.
+{audience} Draw on several sources instead of leaning on one.{papers} If notes contradict each other about a fact, leave that fact out.
 
 Reply with only this JSON: {{"title": "...", "thesis": "...", "sections": [{{"heading": "...", "plan": "...", "words": 100}}]}}"#,
         topic = request.topic,
@@ -271,13 +309,25 @@ fn number_sources(notes: &str, sources: &[Source]) -> String {
     // Longest first, so a URL that starts with another one is not mistaken for it.
     numbered.sort_by_key(|(_, url)| Reverse(url.len()));
 
+    // The researcher sometimes leaves out "www." or the part after "?", and that is still the same page,
+    // unless the search returned two pages that only differ there.
+    let bare = |url: &str| url.split('?').next().unwrap_or(url).trim_end_matches('/').to_string();
+    let places: Vec<String> = sources.iter().map(|source| address(&bare(&source.url)).to_string()).collect();
+    let alone = |place: &str| places.iter().filter(|other| *other == place).count() == 1;
+
     // An optional [title] and opening bracket before the link. A title that starts with a digit
     // is left alone, because it is a source number that was already put in.
     let before = r"(?:\[[^\]\n\d][^\]\n]*\])?\(?";
     let mut notes = notes.to_string();
     for (n, url) in numbered {
         // The third group is whatever follows. If the URL carries on, it is a different page.
-        let link = Regex::new(&format!(r"{before}{}/?(\.?[\w/?#&=%-])?", regex::escape(url))).unwrap();
+        let place = address(url);
+        let short = address(&bare(url)).to_string();
+        let place = match alone(&short) && short != place {
+            true => format!("(?:{}|{})", regex::escape(place), regex::escape(&short)),
+            false => regex::escape(place),
+        };
+        let link = Regex::new(&format!(r"{before}https?://(?:www\.)?{place}/?(\.?[\w/?#&=%-])?")).unwrap();
         notes = link
             .replace_all(&notes, |found: &Captures| match found.get(1) {
                 Some(_) => found[0].to_string(),
@@ -289,6 +339,12 @@ fn number_sources(notes: &str, sources: &[Source]) -> String {
     }
     let unknown = Regex::new(&format!(r"{before}https?://\S+")).unwrap();
     unknown.replace_all(&notes, "[no source, do not use]").into_owned()
+}
+
+/// A URL without what doesn't change the page: http or https, and "www.".
+fn address(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.strip_prefix("www.").unwrap_or(rest)
 }
 
 /// Renumber the citations in reading order and list only the sources that were cited.
@@ -320,6 +376,7 @@ fn finish_sources(body: &str, sources: &[Source]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::papers::tests::work;
     use crate::request::{Reader, Style};
 
     fn sources(urls: &[&str]) -> Vec<Source> {
@@ -329,7 +386,14 @@ mod tests {
 
     #[test]
     fn notes_only_keep_urls_the_search_returned() {
-        let sources = sources(&["https://a.example/x", "https://b.example/", "https://a.example/x(soares)2.pdf"]);
+        let sources = sources(&[
+            "https://a.example/x",
+            "https://b.example/",
+            "https://a.example/x(soares)2.pdf",
+            "https://www.c.example/y?embed=true",
+            "https://d.example/watch?v=1",
+            "https://d.example/watch?v=2",
+        ]);
         for (note, expected) in [
             ("Fact (https://b.example)", "Fact [2]"),
             ("Two [A page](https://a.example/x).", "Two [1]."),
@@ -337,6 +401,11 @@ mod tests {
             ("Both (https://a.example/x; https://b.example/)", "Both [1]; [2]"),
             ("Side by side (https://a.example/x)(https://b.example)", "Side by side [1][2]"),
             ("Other page (https://a.example/xyz)", "Other page [no source, do not use]"),
+            ("No www or query (https://c.example/y).", "No www or query [4]."),
+            ("Extra www (https://www.a.example/x)", "Extra www [1]"),
+            ("Whole (https://www.c.example/y?embed=true)", "Whole [4]"),
+            ("Second video (https://d.example/watch?v=2)", "Second video [6]"),
+            ("Which video (https://d.example/watch)", "Which video [no source, do not use]"),
             ("Fake (https://made.up/y)", "Fake [no source, do not use]"),
         ] {
             assert_eq!(number_sources(note, &sources), expected);
@@ -361,7 +430,9 @@ mod tests {
             seen.lock().unwrap().push(body["messages"].to_string());
             let schema = &body["response_format"]["json_schema"]["schema"]["properties"];
             let content = if body["tools"].is_array() {
-                "- Trees cool streets (https://a.example/x)".to_string()
+                "- Trees cool streets (https://a.example/x)\n- Shade cuts heat (https://doi.org/10.1/a)".to_string()
+            } else if schema["searches"].is_object() {
+                json!({"searches": ["tree shade"]}).to_string()
             } else if schema["thesis"].is_object() {
                 let section = json!({"heading": "Shade", "plan": "p", "words": 100});
                 json!({"title": "Trees", "thesis": "H", "sections": [section, section, section]}).to_string()
@@ -370,7 +441,7 @@ mod tests {
             } else if schema["score"].is_object() {
                 json!({"score": 9, "verdict": "Good\nstuff", "problems": []}).to_string()
             } else {
-                format!("{}[1]", "word ".repeat(100))
+                format!("{}[1][2]", "word ".repeat(100))
             };
             let link = json!({"url_citation": {"url": "https://a.example/x", "title": "A page"}});
             let message = json!({"content": content, "annotations": [link]});
@@ -390,17 +461,21 @@ mod tests {
             reader: Reader::Expert,
             notes: "I plant trees in Leeds".into(),
         };
-        write_essay(&client, &request, &folder, &show).unwrap();
+        let library = Library::with(|_| Ok(json!({"results": [work("Tree shade", "10.1/a", 5)]}).to_string()));
+        write_essay(&client, &library, &request, &folder, &show).unwrap();
         for prompt in asked.lock().unwrap().iter() {
             assert!(prompt.contains("I plant trees in Leeds"), "a step never saw the notes: {prompt}");
             assert!(!prompt.contains("general reader"), "a step got the wrong reader: {prompt}");
         }
         assert_eq!(*stages.borrow(), STAGES);
         let read = |name| fs::read_to_string(folder.join(name)).unwrap();
-        assert!(read("essay.md").ends_with("## Sources\n\n1. [A page](https://a.example/x)\n"));
+        assert!(read("essay.md").ends_with(
+            "## Sources\n\n1. [Cats & Susilo (2016). Tree shade. Transportation](https://doi.org/10.1/a)\n2. [A page](https://a.example/x)\n"
+        ));
+        assert!(read("research.md").contains("Shade cuts heat [1]\n\nSources [1] to [1] are research papers."));
         assert!(read("review.md").contains("- Expert, 9/10: Good stuff\n"));
         let history = read("revisions.md");
-        assert!(history.contains("Expert, 9/10: Good stuff\n") && history.ends_with("## Cost\n\n$0.11, 1 min\n"), "{history}");
+        assert!(history.contains("Expert, 9/10: Good stuff\n") && history.ends_with("## Cost\n\n$0.12, 1 min\n"), "{history}");
         fs::remove_dir_all(folder).unwrap();
     }
 

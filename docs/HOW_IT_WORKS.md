@@ -2,6 +2,7 @@
 
 | Stage | Model | What happens |
 |---|---|---|
+| Papers | Editor | Academic, technical and policy essays only. 4 searches in OpenAlex, and up to 20 papers with their abstracts go to the research step |
 | Research | Editor | Up to 3 web searches and 15 pages. Notes keep one fact per bullet with its URL |
 | Outline | Editor | A title, a thesis and 3 to 8 sections, depending on length, with only the strongest evidence |
 | Draft | Writer | One section at a time, each seeing what is already written |
@@ -44,7 +45,13 @@ revising still leaves its best version.
 ## Keeping facts honest
 
 - If the web search finds no sources, the run stops. It never writes from memory instead.
-- A URL in the notes that the search did not return is marked "do not use".
+- Papers come from OpenAlex, which includes journals, arXiv, PubMed and working papers. Retracted papers and
+  ones without an abstract or DOI are left out. A working paper and its journal version count as one.
+- Each of those styles says what papers are for: an academic essay rests on them, a policy brief uses them for
+  what an option achieves, and a technical article for what works better.
+- If a paper search fails, the run goes on with what it has, and `research.md` says so.
+- A URL in the notes that the search did not return is marked "do not use". Leaving out "www." or the part
+  after "?" is fine, unless that could mean two different pages.
 - A citation number that is not in the source list is removed.
 - The check lists any statement the notes don't support or contradict each other about, and any wrong
   source number.
@@ -54,7 +61,7 @@ has too many figures in one paragraph.
 
 ## Limits
 
-- Research reads the excerpts the search returns, not always whole pages.
+- Research reads the excerpts the search returns and the abstracts of papers, not whole pages or papers.
 - The check compares the essay with the notes, not with the original pages. If the notes misread a
   page, the check won't notice.
 - The reviewers are one model playing three parts, so they can share a blind spot.
@@ -69,6 +76,7 @@ has too many figures in one paragraph.
 | `key.rs` | Finds and saves the key |
 | `openrouter.rs` | The only code that talks to OpenRouter |
 | `request.rs` | What the person asked for: style, reader and notes, and the rules each one brings |
+| `papers.rs` | Finds research papers. The only code that talks to OpenAlex |
 | `write.rs` | Research, outline, draft, sources |
 | `check.rs` | Checks a section's facts and length, and fixes it |
 | `panel.rs` | The three reviewers, revision and `review.md` |

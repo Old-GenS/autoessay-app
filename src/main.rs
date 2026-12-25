@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use autoessay::key::{find_key, keys_file, save_key};
 use autoessay::openrouter::{Ask, OpenRouter};
 use autoessay::panel::Opinion;
+use autoessay::papers::Library;
 use autoessay::request::{Reader, Request, Style};
 use autoessay::write::{Finished, Progress, essay_folder, write_essay};
 use clap::{Parser, Subcommand};
@@ -123,7 +124,7 @@ fn write(request: &Request, writer: Option<String>, reviewer: Option<String>) ->
             _ => {}
         }
     };
-    let Finished { essay, reviews, opinions } = write_essay(&client, request, &folder, &show).with_context(|| {
+    let Finished { essay, reviews, opinions } = write_essay(&client, &Library::new()?, request, &folder, &show).with_context(|| {
         let (folder, spent) = (folder.display(), client.spent());
         format!("Anything finished so far is in {folder} (${spent:.4} spent)")
     })?;

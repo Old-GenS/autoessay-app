@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result, bail, ensure};
 use autoessay::key::{find_key, keys_file, save_key};
 use autoessay::openrouter::{Model, OpenRouter};
+use autoessay::papers::Library;
 use autoessay::request::{Reader, Request, Style};
 use autoessay::write::{Progress, essay_folder, write_essay};
 use serde::Serialize;
@@ -158,7 +159,7 @@ async fn write(
             let _ = updates.send(update);
             let _ = updates.send(Update::Spent(client.spent()));
         };
-        write_essay(&client, &Request { topic, words, style, reader, notes }, &folder, &show)?;
+        write_essay(&client, &Library::new()?, &Request { topic, words, style, reader, notes }, &folder, &show)?;
         Ok(folder.file_name().context("The essay has no folder")?.to_string_lossy().into_owned())
     })
     .await;

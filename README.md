@@ -14,6 +14,10 @@ You can also pick **Free models** for either job (`free` on the command line). T
 costs money: at most 0.3 cents an essay. Free models are often busy, so 800 words takes about 30 minutes,
 sometimes more. Their providers may keep what you send them, so leave private things out of a topic.
 
+Academic, technical and policy essays also use research papers, found in [OpenAlex](https://openalex.org).
+It is free and needs no key, for about 25 essays a day. It gets a few search words made from your topic and
+notes, never the text itself.
+
 ## The app
 
 You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) to build it:

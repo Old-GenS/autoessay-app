@@ -16,6 +16,8 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
    the defaults and the free models have written a real essay.
 7. **Style, reader level and notes for the writer.** Five styles, three reader levels, and notes that
    every step sees. One real essay so far: academic, for an informed reader, with notes.
+8. **Research papers** for academic, technical and policy essays, from OpenAlex. Tested against the live index
+   with fake model answers, not yet with a real essay.
 
 ## Compared with the first autoessay
 
@@ -37,20 +39,24 @@ The first app (`Old-GenS/autoessay`, branch `desktop-app`) set the flow. None of
 | Notes for the writer | Yes |
 | Stop a run | **No** |
 | Edit a section, or rewrite it with your own notes | **No** |
-| Sources checked in Crossref | **No** |
+| Sources checked in Crossref | Papers come from OpenAlex with their DOI, and retracted ones are left out. Web pages: **no** |
 | Second judge, readability figures, prompt suggestions | **No** |
 | Save as Markdown | Yes. It also had a web page and PDF |
 
 ## Next, in this order
 
-8. **Outline review** before any writing.
-9. **Stop a run.**
-10. **Edit a section, or rewrite it with your notes.**
+9. **Anti-slop check.** Code counts the patterns that make writing sound like AI, and only the flagged
+   sentences are rewritten. Models are poor judges of this, so it can't be left to the reviewers.
+10. **Deep research**, as a choice: read whole pages, and check facts against them instead of the notes.
+11. **More of its own for each style:** people and scenes for magazine, questions for you before a personal
+    essay, official documentation for technical, official figures and compared options for policy.
+12. **Your own voice**, from samples of your writing.
+13. **Outline review** before any writing.
+14. **Stop a run.**
+15. **Edit a section, or rewrite it with your notes.**
 
 ## Later
 
-- **Checking against the original pages**, not only the notes, and Crossref.
 - **PDF and ePub export.**
-- **Your own style**, from samples of your writing or a short survey.
 - **Installers other people can open.** Macs block unsigned apps, so this needs an Apple Developer
   account. Windows and Linux builds haven't been tried.
