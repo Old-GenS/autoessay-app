@@ -42,6 +42,10 @@ happens: sources, plan, draft, reviews, changes and votes. It all stays with the
 The app keeps its essays in `~/Library/Application Support/io.github.old-gens.autoessay/essays/` on a
 Mac. It uses the same key as the command line.
 
+No Mac or Windows machine to hand? On GitHub, open **Actions**, pick **Build for Mac and Windows** and press
+**Run workflow**. The finished run has both apps to download for 7 days. They are unsigned, so your computer
+may warn you when you open one.
+
 ## The command line
 
     cargo install --path .       # puts the autoessay command on your machine

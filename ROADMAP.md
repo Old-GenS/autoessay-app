@@ -59,4 +59,4 @@ The first app (`Old-GenS/autoessay`, branch `desktop-app`) set the flow. None of
 
 - **PDF and ePub export.**
 - **Installers other people can open.** Macs block unsigned apps, so this needs an Apple Developer
-  account. Windows and Linux builds haven't been tried.
+  account. The Windows app builds on GitHub, but nobody has opened it yet. A Linux package hasn't been tried.
