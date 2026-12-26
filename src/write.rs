@@ -10,6 +10,7 @@ use regex::{Captures, Regex};
 use serde_json::{Value, json};
 
 use crate::check::{Review, at_once, check_and_fix};
+use crate::mend::mend;
 use crate::openrouter::{Ask, OpenRouter, Source};
 use crate::panel::{Brief, Checked, Opinion, Revised, one_line, report, revise};
 use crate::papers::{self, Library};
@@ -135,15 +136,17 @@ pub fn write_essay(
          one specific fact, figure or argument per bullet, with its year, and end each bullet with \
          the full URL of the page it came from in parentheses. Include real examples and the \
          reasons behind the figures, not only the figures. When a number compares two things, name \
-         both. If two pages disagree, say so. Keep the 30 most useful bullets at most. Only use what the pages say.{reading}",
+         both. If two pages disagree, say so. Aim for {notes} bullets, the most useful ones, and no more. Never pad the list. Only use what the pages say.{reading}",
         topic = request.topic,
         wishes = request.wishes(),
         what = request.what(),
+        notes = request.most_notes(),
     );
+    let searches = request.web_searches();
     let web_search = json!([{
         "type": "openrouter:web_search",
         // The cheapest search OpenRouter has: a tenth of a cent each.
-        "parameters": {"engine": "parallel", "mode": "turbo", "max_results": 5, "max_uses": 3, "max_total_results": 15},
+        "parameters": {"engine": "parallel", "mode": "turbo", "max_results": 5, "max_uses": searches, "max_total_results": searches * 5},
     }]);
     let ask = Ask { models: &client.editor, prompt: &prompt, tools: Some(web_search), ..Ask::default() };
     let found = client.ask(ask)?;
@@ -251,37 +254,45 @@ pub fn write_essay(
     let mut history = fs::read_to_string(&log)?;
 
     stage(5);
-    step("Looking for sentences that sound like AI");
-    // The essay is finished and saved by now, so trouble here must not lose the run.
-    let result = match polish(client, request, &notes, &thesis, &checked) {
-        Ok(polished) => {
-            let mut list: Vec<String> = polished
-                .changes
-                .iter()
-                .map(|change| match change.new.as_str() {
-                    "" => format!("- Cut: {}\n", change.old),
-                    new => format!("- {} Now: {new}\n", change.old),
-                })
-                .collect();
-            list.extend(polished.kept.iter().map(|(old, why)| format!("- Not changed: {old} Why: {}\n", one_line(why))));
-            if !polished.changes.is_empty() {
-                checked = polished.essay;
-                keep(&title, &checked, &opinions)?;
-                let sections: Vec<Section> = checked.iter().map(|(section, _)| section.clone()).collect();
-                show(Progress::Draft(&join(&sections)));
+    let (mut summaries, mut list) = (Vec::new(), String::new());
+    for facts in [true, false] {
+        let (doing, done, what) = match facts {
+            true => ("Correcting sentences the research doesn't back up", "Corrected", "sentences with a wrong or uncredited claim"),
+            false => ("Looking for sentences that sound like AI", "Fixed", "sentences that sound like AI"),
+        };
+        step(doing);
+        let result = match facts {
+            true => mend(client, request, &notes, &thesis, &checked),
+            false => polish(client, request, &notes, &thesis, &checked),
+        };
+        let summary = match result {
+            Ok(polished) => {
+                let mut lines: Vec<String> = polished
+                    .changes
+                    .iter()
+                    .map(|change| match change.new.as_str() {
+                        "" => format!("- Cut: {}\n", change.old),
+                        new => format!("- {} Now: {new}\n", change.old),
+                    })
+                    .collect();
+                lines.extend(polished.kept.iter().map(|(old, why)| format!("- Not changed: {old} Why: {}\n", one_line(why))));
+                if !polished.changes.is_empty() {
+                    checked = polished.essay;
+                    keep(&title, &checked, &opinions)?;
+                    let sections: Vec<Section> = checked.iter().map(|(section, _)| section.clone()).collect();
+                    show(Progress::Draft(&join(&sections)));
+                }
+                work(&lines.concat());
+                list += &lines.concat();
+                format!("{done} {} of {} {what}.", polished.changes.len(), polished.changes.len() + polished.kept.len())
             }
-            let summary = format!("Fixed {} of {} flagged sentences.", polished.changes.len(), polished.changes.len() + polished.kept.len());
-            step(&summary);
-            work(&list.concat());
-            format!("{summary}\n\n{}", list.concat())
-        }
-        Err(error) => {
-            let summary = format!("This step failed, so the essay stays as the reviewers left it: {error:#}");
-            step(&summary);
-            format!("{}\n", summary.replace('\n', " "))
-        }
-    };
-    history += &format!("\n## Polish\n\n{result}");
+            // The essay is finished and saved by now, so trouble here must not lose the run.
+            Err(error) => one_line(&format!("{doing} failed, so the essay stays as it was: {error:#}")),
+        };
+        step(&summary);
+        summaries.push(summary);
+    }
+    history += &format!("\n## Polish\n\n{}\n\n{list}", summaries.join(" "));
     let minutes = started.elapsed().as_secs().div_ceil(60).max(1);
     save("revisions.md", format!("{history}\n## Cost\n\n${:.2}, {minutes} min\n", client.spent()))?;
     let reviews = checked.into_iter().map(|(_, review)| review).collect();
@@ -295,7 +306,8 @@ pub(crate) fn join(sections: &[Section]) -> String {
 /// What is badly wrong with a plan. Empty when it is good enough to write from. The writer checks it,
 /// because the editor made it.
 pub fn check_plan(client: &OpenRouter, request: &Request, notes: &str, outline: &Outline) -> Result<Vec<String>> {
-    let citation = Regex::new(r"\[\d+(?:\s*,\s*\d+)*\]").unwrap();
+    // Plans say "[21]", "[21, supports the thesis]" or "source 21".
+    let citation = Regex::new(r"(?i)\[\d+\b|\bsources?:? \d+\b").unwrap();
     let uses_notes = outline.sections.iter().filter(|section| citation.is_match(&section.plan)).count();
     // A personal essay can rest on the person's own notes.
     if request.style != Style::PersonalEssay && uses_notes * 2 < outline.sections.len() {
@@ -362,18 +374,25 @@ fn plan_essay(client: &OpenRouter, request: &Request, notes: &str, turned_down: 
     let words = request.words;
     let (naming, audience) = request.reader.planning();
     let papers = request.style.papers().map(|how| format!(" {how}")).unwrap_or_default();
-    // Short sections leave no room to explain anything.
-    let most = (words / 200).clamp(3, 8);
+    let (least, most) = request.sections();
+    let build = match (least, most) {
+        (_, 1) => "Plan exactly one section, which holds the whole piece: it opens, makes its point, answers the strongest \
+                   objection in a sentence and ends"
+            .to_string(),
+        (least, most) if least == most => format!("Use exactly {most} sections that build on each other"),
+        (least, most) => format!("Use {least} to {most} sections that build on each other"),
+    };
     let prompt = format!(
         r#"Topic: {topic}{style}{wishes}
 
 Research notes:
 {notes}
 
-Plan {what}, {words} words long, with one clear, arguable thesis. Answer the topic as it was asked: if it asks how something changed, tell that story. Use 3 to {most} sections that build on each other, {opening}, answer the strongest objection, and give the last section room for a real ending: what it all adds up to, not one more study. The title must promise only what the essay delivers. Section word counts must add up to {words}.
+Plan {what}, {words} words long, with one clear, arguable thesis. Answer the topic as it was asked: if it asks how something changed, tell that story. {build}. The essay has to {opening}, answer the strongest objection, and give the last section room for a real ending: what it all adds up to, not one more study. The title must promise only what the essay delivers. Section word counts must add up to {words}.
 
 Be choosy. Most notes should be left out. For each section, plan:
 - the one claim it makes, and how it follows from the section before
+- the points that build that claim, in order, one for every 150 words, none of them made in another section
 - the one or two strongest pieces of evidence for it per 150 words, with their source numbers, each used in only one section, and whether each supports the thesis or the objection
 - what the evidence means, in plain words, and an example or comparison that makes it concrete
 - {naming}
@@ -401,12 +420,13 @@ Reply with only this JSON: {{"title": "...", "thesis": "...", "sections": [{{"he
         "required": ["title", "thesis", "sections"],
         "additionalProperties": false,
     });
-    let mut outline = client.ask_json(&client.editor, &prompt, schema, read_outline)?;
+    let mut outline = client.ask_json(&client.editor, &prompt, schema, |reply| read_outline(reply, least))?;
+    join_smallest(&mut outline.sections, most);
     share_words(&mut outline.sections, words);
     Ok(outline)
 }
 
-fn read_outline(reply: &Value) -> Result<Outline> {
+fn read_outline(reply: &Value, least: usize) -> Result<Outline> {
     let string = |value: &Value, name: &str| {
         let text = value[name].as_str().map(str::trim).filter(|text| !text.is_empty());
         text.map(str::to_string).with_context(|| format!("no {name}"))
@@ -426,8 +446,19 @@ fn read_outline(reply: &Value) -> Result<Outline> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    ensure!(sections.len() >= 3, "fewer than 3 sections");
+    ensure!(sections.len() >= least, "fewer than {least} sections");
     Ok(Outline { title: string(reply, "title")?, thesis: string(reply, "thesis")?, sections })
+}
+
+/// Models often plan too many sections for a short piece. The smallest neighbours become one.
+fn join_smallest(sections: &mut Vec<Section>, most: usize) {
+    while sections.len() > most {
+        let size = |i: &usize| sections[*i].words + sections[i + 1].words;
+        let i = (0..sections.len() - 1).min_by_key(size).expect("more than one section");
+        let next = sections.remove(i + 1);
+        sections[i].words += next.words;
+        sections[i].plan += &format!(" Then, in the same section, {}: {}", next.heading, next.plan);
+    }
 }
 
 /// Scale the outline's word counts so they add up to what was asked for.
@@ -635,12 +666,13 @@ mod tests {
     fn a_bad_plan_is_made_again_once_and_then_stops_the_run() {
         let sum = "0.20 × 58 = 11.60. Tip is $11.60; total is $69.60.";
         let (library, request) = trees();
-        for (name, plans) in [("again", [sum, "Shade helps [1]"]), ("stop", [sum, sum])] {
+        for (name, plans) in [("again", [sum, "Shade helps [1, supports the thesis]"]), ("stop", [sum, sum])] {
             let (client, asked) = fake(&plans);
             let folder = std::env::temp_dir().join(format!("autoessay-plan-{name}-{}", std::process::id()));
             let result = write_essay(&client, &library, &request, &folder, &|_| {});
             let read = |name: &str| fs::read_to_string(folder.join(name)).unwrap_or_default();
-            assert!(read("outline.md").contains("Only 0 of its 3 sections use the research"));
+            // A source with a remark beside it counts too.
+            assert!(read("outline.md").contains("Only 0 of its 2 sections use the research"));
             let asked = asked.lock().unwrap();
             assert!(asked.iter().any(|prompt| prompt.contains("An earlier plan was turned down") && prompt.contains("Tip is $11.60")));
             let wrote = asked.iter().any(|prompt| prompt.contains("Write only the section"));
@@ -662,13 +694,18 @@ mod tests {
             {"heading": "1. The money (300 words)", "plan": "p", "words": 300},
             {"heading": "5 cities", "plan": "p", "words": 600},
             {"heading": "End", "plan": "p", "words": 100}]});
-        let mut sections = read_outline(&reply).unwrap().sections;
+        let mut sections = read_outline(&reply, 3).unwrap().sections;
+        let mut fewer = sections.clone();
+        join_smallest(&mut fewer, 2);
+        let got: Vec<_> = fewer.iter().map(|s| (s.heading.as_str(), s.words)).collect();
+        assert_eq!(got, [("The money", 300), ("5 cities", 700)]);
+        assert!(fewer[1].plan.contains("End: p"));
         share_words(&mut sections, 500);
         let got: Vec<_> = sections.iter().map(|s| (s.heading.as_str(), s.words)).collect();
         assert_eq!(got, [("The money", 150), ("5 cities", 300), ("End", 50)]);
         let mut blank = reply.clone();
         blank["sections"][1]["heading"] = json!(" ");
-        assert!(read_outline(&blank).is_err(), "a half-empty plan is refused");
-        assert!(read_outline(&json!({"title": "T", "thesis": "H", "sections": []})).is_err());
+        assert!(read_outline(&blank, 3).is_err(), "a half-empty plan is refused");
+        assert!(read_outline(&json!({"title": "T", "thesis": "H", "sections": []}), 1).is_err());
     }
 }

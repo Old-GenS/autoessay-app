@@ -2,20 +2,34 @@
 
 | Stage | Model | What happens |
 |---|---|---|
-| Papers | Editor | Academic, technical and policy essays only. 4 searches in OpenAlex, and up to 20 papers with their abstracts go to the research step |
-| Research | Editor | Up to 3 web searches and 15 pages. Notes keep one fact per bullet with its URL |
-| Outline | Editor | A title, a thesis and 3 to 8 sections, depending on length, with only the strongest evidence |
+| Papers | Editor | Academic, technical and policy essays only. At least 4 searches in OpenAlex, and up to 5 papers from each, with their abstracts, go to the research step |
+| Research | Editor | At least 3 web searches, and up to 5 pages from each. Notes keep one fact per bullet with its URL |
+| Outline | Editor | A title, a thesis and 1 to 25 sections, depending on length, with only the strongest evidence |
 | Plan check | Writer | Turns down a plan that is off the topic, is mostly examples or sums, or doesn't use the research. See below |
 | Draft | Writer | One section at a time, each seeing what is already written |
 | Check | Editor | Every section is compared with the notes. One with problems is rewritten once, and the better version is kept |
 | Review | Editor | An expert, a reader like the one the essay is for, and an editor each read the whole essay, score it and list its worst problems |
 | Revise | Both | See below. Up to 2 rounds |
-| Polish | Both | Code finds the sentences that sound like AI, and only those are rewritten. See below |
+| Polish | Both | Single sentences are fixed: first those with a wrong or uncredited claim, then those that sound like AI. See below |
 | Finish | None | Citations are renumbered in reading order and unused sources are dropped |
 
 The default writer and editor are set in `src/lib.rs`, and a picked model is used alone. The pick
 "free" is a short list of free models: when the first one is busy, OpenRouter uses the next. The writer and the editor are never the same model, so nothing grades its own work.
-The web search costs a tenth of a cent each, three at most.
+A web search costs a tenth of a cent.
+
+## Short and long essays
+
+`Request` in `src/request.rs` sets what grows with the length:
+
+| Words | Sections | Paper searches | Web searches | Notes | Problems each reviewer may list |
+|---|---|---|---|---|---|
+| 200 | 1 | 4 | 3 | 30 | 4 |
+| 800 | 3 to 4 | 4 | 3 | 30 | 4 |
+| 3,000 | 4 to 8 | 6 | 5 | 54 | 6 |
+| 10,000 | 14 to 25 | 13 | 12 | 138 | 13 |
+
+If the model plans too many sections, the smallest neighbours become one. A longer section also gets more evidence and more
+points, so it isn't padded, and the writer is told to say everything once.
 
 The rules for good writing are `voice()` in `src/request.rs`. Every draft and rewrite gets them.
 
@@ -46,9 +60,18 @@ revising still leaves its best version.
 
 ## The polish
 
-Models are poor judges of what sounds like AI, so `src/slop.rs` finds it with fixed patterns:
+The reviewers may prefer an old version that still has a wrong claim in it. So `src/mend.rs` goes through the final essay
+one sentence at a time, whatever they voted:
 
-- Always flagged: stock words and phrases, talk about the essay's own research ("no source here measures"),
+- Each claim the check still lists goes back to the writer, who corrects it or cuts the sentence.
+- Six words in a row that match a note whose source the paragraph doesn't cite get that source number behind them. Code
+  does this, without a model. Words in quotation marks and from your topic don't count. It compares the essay with the notes, not with whole pages.
+- A changed section is checked again. A correction that fails is undone and gets one more try. What still can't be fixed stays in
+  `review.md`.
+
+Then come the sentences that sound like AI. Models are poor judges of what sounds like AI, so `src/slop.rs` finds it with fixed patterns:
+
+- Always flagged: stock words and phrases, talk about the essay's own research ("no source here measures", "this supports the thesis"),
   comments tacked on the end (", highlighting the need for"), and questions asked only to answer them.
 - Flagged when it becomes a habit, which is more than one per 400 words: contrasts ("X rather than Y", "not X but Y")
   and dashes.
@@ -71,6 +94,7 @@ sentence that fails it is undone, with the problem listed in `review.md`, since 
 - When OpenAlex is busy it turns away searches without a key and asks for a wait of up to a minute. The app waits and
   tries again twice. If no paper search works, the run stops there, which costs a fraction of a cent.
 - If only some paper searches fail, the run goes on with what it has, and `research.md` says so.
+- A dropped connection or a busy model is tried again, up to five times in all. With free models, the next one on the list goes first then.
 - When a model sends an empty answer it is asked again, up to three times in all. Then the run stops.
 - A URL in the notes that the search did not return is marked "do not use". Leaving out "www." or the part
   after "?" is fine, unless that could mean two different pages.
@@ -83,7 +107,7 @@ sentence that fails it is undone, with the problem listed in `review.md`, since 
 - The check lists any statement the notes don't support or contradict each other about, and any wrong
   source number.
 
-A section needs a rewrite if it has an unsupported claim, misses its word count by more than 15%, or
+A section needs a rewrite if it has an unsupported claim, is more than 15% too long or 25% too short, or
 has too many figures in one paragraph.
 
 ## Limits
@@ -104,6 +128,7 @@ has too many figures in one paragraph.
 | `openrouter.rs` | The only code that talks to OpenRouter |
 | `request.rs` | What the person asked for: style, reader and notes, and the rules each one brings |
 | `papers.rs` | Finds research papers. The only code that talks to OpenAlex |
+| `mend.rs` | Corrects or cuts single sentences with a wrong or uncredited claim |
 | `slop.rs` | Finds sentences that sound like AI and has them rewritten |
 | `write.rs` | Research, outline, draft, sources |
 | `check.rs` | Checks a section's facts and length, and fixes it |

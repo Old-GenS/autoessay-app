@@ -155,15 +155,15 @@ impl Reader {
         match self {
             Reader::General => (
                 "how to say it without the names of papers, tools, methods, tests or model versions",
-                "Write for a curious reader, not a specialist: build on events, people and ideas, and let studies back them up. At most one or two studies per section.",
+                "Write for a curious reader, not a specialist: build on events, people and ideas, and let studies back them up. At most two studies for every 250 words.",
             ),
             Reader::Informed => (
                 "which terms need a short explanation, and which names can be left out",
-                "Write for a reader who knows the basics: don't spend a section on what they already know. At most two studies per section.",
+                "Write for a reader who knows the basics: don't spend a section on what they already know. At most three studies for every 250 words.",
             ),
             Reader::Expert => (
                 "the names, methods and limits a specialist would expect to see",
-                "Write for a specialist: skip the background, and build on what is new, disputed or badly understood. At most three studies per section.",
+                "Write for a specialist: skip the background, and build on what is new, disputed or badly understood. At most four studies for every 250 words.",
             ),
         }
     }
@@ -208,6 +208,39 @@ impl Reader {
 }
 
 impl Request {
+    /// Thousands of words after the first. A longer essay needs more of everything.
+    fn extra(&self) -> usize {
+        self.words.saturating_sub(1) / 1000
+    }
+
+    /// The fewest and the most sections. Short ones leave no room to explain anything, and long ones lose the thread.
+    pub fn sections(&self) -> (usize, usize) {
+        let least = (self.words / 150).clamp(1, 3).max(self.words / 700);
+        (least, (self.words / 200).min(8).max(self.words / 400).max(least))
+    }
+
+    pub fn paper_searches(&self) -> usize {
+        4 + self.extra()
+    }
+
+    pub fn most_papers(&self) -> usize {
+        self.paper_searches() * 5
+    }
+
+    pub fn web_searches(&self) -> usize {
+        3 + self.extra()
+    }
+
+    /// Bullets in the research notes. Sections use one or two of them for every 150 words.
+    pub fn most_notes(&self) -> usize {
+        30 + 12 * self.extra()
+    }
+
+    /// How many problems each reviewer may list.
+    pub fn most_problems(&self) -> usize {
+        4 + self.extra()
+    }
+
     /// "a policy brief for a specialist who works in the field"
     pub fn what(&self) -> String {
         format!("{} for {}", self.style.name(), self.reader.who())
@@ -241,9 +274,10 @@ impl Request {
 
 Argument
 - Each section makes one claim that moves the essay forward. Give the evidence, then say in your own words what it means and why it matters. The thinking between the facts is the essay.
+- Say everything once. Each paragraph makes a point the essay has not made yet. Once a term is defined, a study described or the thesis stated, never do it again: later on, a few words are enough to point back to it. Never close a paragraph or section by restating it. If there is nothing new left to say, stop, even if that is short of the word count.
 - Use a few strong facts and explain them well. Never line up statistics or quotes one after another. {figures}
 - Take objections seriously and answer them. Put each study on the side it really supports, and never use one that backs the objection as the reply to it. Never state as settled, or as a general rule, what another note contradicts.
-- Write about the subject, never about the research behind the essay: nothing like "no source here measures" or "the evidence tracks". Where the evidence is thin, make a smaller claim instead of adding a caveat.
+- Write about the subject, never about the research behind the essay: nothing like "no source here measures", "the evidence tracks" or "this supports the thesis". Where the evidence is thin, make a smaller claim instead of adding a caveat.
 
 Clarity
 {names}
@@ -266,5 +300,19 @@ Facts
             names = self.reader.names(),
             wishes = self.wishes(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_longer_essay_gets_more_sections_and_research() {
+        let sized = |words| Request { words, ..Request::default() };
+        let sections = [100, 300, 500, 800, 1600, 3000, 5000, 10_000].map(|words| sized(words).sections());
+        assert_eq!(sections, [(1, 1), (2, 2), (3, 3), (3, 4), (3, 8), (4, 8), (7, 12), (14, 25)]);
+        let research = |words| (sized(words).web_searches(), sized(words).most_papers(), sized(words).most_notes());
+        assert_eq!([800, 1000, 3000, 10_000].map(research), [(3, 20, 30), (3, 20, 30), (5, 30, 54), (12, 65, 138)]);
     }
 }

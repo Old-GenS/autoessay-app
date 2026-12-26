@@ -10,8 +10,9 @@ use crate::openrouter::{Ask, OpenRouter};
 use crate::request::{Request, Style};
 use crate::write::Section;
 
-/// A section may miss its word count by this much.
-const LENGTH_SLACK: f64 = 0.15;
+/// A section may be this much too long, or too short. Short is better than padded.
+const MOST_OVER: f64 = 0.15;
+const MOST_UNDER: f64 = 0.25;
 
 #[derive(Clone)]
 pub struct Claim {
@@ -37,11 +38,12 @@ impl Review {
             .iter()
             .map(|claim| format!("Not backed by its source: \"{}\" ({})", claim.text, claim.why))
             .collect();
-        if self.words.abs_diff(self.target) as f64 > self.target as f64 * LENGTH_SLACK {
+        let slack = if self.words > self.target { MOST_OVER } else { MOST_UNDER };
+        if self.words.abs_diff(self.target) as f64 > self.target as f64 * slack {
             let how = if self.words > self.target {
                 "Cut filler, repetition and the weakest point instead of squeezing every sentence."
             } else {
-                "Explain more instead of adding facts."
+                "Add a point from the notes that the essay has not made yet. Never fill it up by saying something again."
             };
             found.push(format!("It is {} words and should be about {}. {how}", self.words, self.target));
         }

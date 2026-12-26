@@ -1,5 +1,6 @@
 pub mod check;
 pub mod key;
+pub mod mend;
 pub mod openrouter;
 pub mod panel;
 pub mod papers;

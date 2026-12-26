@@ -209,10 +209,17 @@ impl OpenRouter {
     }
 
     /// Tries again if the trouble is likely to pass: a dropped connection, a rate limit or a server error.
+    /// The next model on the list goes first then, because one that hangs would only hang again.
     fn call(&self, path: &str, body: Option<&Value>) -> Result<Value> {
+        let mut body = body.cloned();
         for tried in 1.. {
-            match self.call_once(path, body) {
-                Err((_, true)) if tried < TRIES => sleep(self.pause * 2u32.pow(tried - 1)),
+            match self.call_once(path, body.as_ref()) {
+                Err((_, true)) if tried < TRIES => {
+                    sleep(self.pause * 2u32.pow(tried - 1));
+                    if let Some(models) = body.as_mut().and_then(|body| body["models"].as_array_mut()) {
+                        models.rotate_left(1);
+                    }
+                }
                 done => return done.map_err(|(error, _)| error),
             }
         }
@@ -372,6 +379,16 @@ mod tests {
             assert_eq!(answer.is_ok(), expected_tries == 2);
             assert_eq!(*tries.lock().unwrap(), expected_tries);
         }
+    }
+
+    #[test]
+    fn the_next_model_goes_first_after_a_failure() {
+        let client = OpenRouter::with(|_, body| match body.unwrap()["models"][0].as_str() {
+            Some("m/hangs") => bail!("timed out"),
+            _ => Ok((200, r#"{"choices": [{"message": {"content": "Hi"}}]}"#.to_string())),
+        });
+        let models = ["m/hangs".to_string(), "m/works".to_string()];
+        assert_eq!(client.ask(Ask { models: &models, prompt: "Hello", ..Ask::default() }).unwrap().text, "Hi");
     }
 
     #[test]

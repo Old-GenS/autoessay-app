@@ -16,13 +16,17 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
    the defaults and the free models have written a real essay.
 7. **Style, reader level and notes for the writer.** Five styles, three reader levels, and notes that
    every step sees. One real essay so far: academic, for an informed reader, with notes.
-8. **Research papers** for academic, technical and policy essays, from OpenAlex. One real essay so far: 6 of its 9
-   sources were papers, but most were too technical. The searches have been fixed since, and only tried with free models. An optional free key keeps it working when OpenAlex is busy.
+8. **Research papers** for academic, technical and policy essays, from OpenAlex. In the three
+   real essays so far, 6 of 9, 7 of 9 and 6 of 10 sources came from the paper search. An optional free key keeps it working when OpenAlex is busy.
 9. **Anti-slop check.** Code counts the patterns that make writing sound like AI, and only the flagged
    sentences are rewritten. In its first real essay it fixed 2 of 5. It now tries again and says why it left one.
 10. **Plan check** before any writing. A bad plan is made again once, then the run stops. With free models it caught the plan that turned
-   a real essay into sums about a restaurant bill, and passed the plans of seven real essays. With the default models it has passed one good plan,
-   in a run that later stopped on an empty answer. Empty answers are now asked for again.
+   a real essay into sums about a restaurant bill, and passed the plans of seven real essays. With the default models it has passed two good
+   plans, and one of those runs finished. Empty answers are now asked for again.
+11. **Sentence repair.** A claim the fact check still lists is corrected or cut even when the reviewers turn down the rewrite, and
+   wording taken from a source without credit is caught by code. Tried on real essays with free models only.
+12. **Any length, from 200 to 10,000 words.** Research, sections, evidence and reviews grow with the length. So far one 3,000 word
+   draft with free models: five sections, 14 papers, little repeated. Not yet finished through every stage, and nothing longer tried.
 
 ## Compared with the first autoessay
 
@@ -50,12 +54,12 @@ The first app (`Old-GenS/autoessay`, branch `desktop-app`) set the flow. None of
 
 ## Next, in this order
 
-11. **Deep research**, as a choice: read whole pages, and check facts against them instead of the notes.
-12. **More of its own for each style:** people and scenes for magazine, questions for you before a personal
+13. **Deep research**, as a choice: read whole pages, and check facts against them instead of the notes.
+14. **More of its own for each style:** people and scenes for magazine, questions for you before a personal
     essay, official documentation for technical, official figures and compared options for policy.
-13. **Your own voice**, from samples of your writing.
-14. **Stop a run.**
-15. **Edit a section, or rewrite it with your notes.**
+15. **Your own voice**, from samples of your writing.
+16. **Stop a run.**
+17. **Edit a section, or rewrite it with your notes.**
 
 ## Later
 

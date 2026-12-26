@@ -12,7 +12,7 @@ line has `--writer` and `--reviewer`.
 An 800 word essay with these two cost 6 cents and took 11 minutes.
 
 You can also pick **Free models** for either job (`free` on the command line). Then only the web search
-costs money: at most 0.3 cents an essay. Free models are often busy, so 800 words takes about 30 minutes,
+costs money: 0.3 cents for up to 1,000 words, and a tenth of a cent for every 1,000 more. Free models are often busy, so 800 words takes about 30 minutes,
 sometimes more. Their providers may keep what you send them, so leave private things out of a topic.
 
 Academic, technical and policy essays also use research papers, found in [OpenAlex](https://openalex.org).
@@ -61,7 +61,7 @@ Without `--words` it aims for 1000. `--style`, `--reader` and `--notes` do the s
 |---|---|
 | `essay.md` | The finished essay |
 | `review.md` | What the three reviewers think of the finished essay, and any problem still left |
-| `revisions.md` | Every review, revision plan and vote along the way, the sentences changed in the polish, and the cost |
+| `revisions.md` | Every review, revision plan and vote along the way, the single sentences corrected at the end, and the cost |
 | `research.md` | The notes and every source found |
 | `outline.md` | The thesis and the plan |
 | `draft.md` | The first draft, before checks and revisions |

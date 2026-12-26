@@ -25,7 +25,7 @@ const NEVER: &[(&str, &str)] = &[
         "a stock phrase (\"{}\"). Cut it and make the point.",
     ),
     (
-        r"(?i)\b(?:(?:no|neither|these) sources? (?:here|show|shows|measure|measures|say|says)|the evidence (?:here|tracks)|the (?:research )?notes (?:show|say)|the available (?:sources|evidence))\b",
+        r"(?i)\b(?:(?:no|neither|these) sources? (?:here|show|shows|measure|measures|say|says)|the evidence (?:here|tracks)|the (?:research )?notes (?:show|say)|the available (?:sources|evidence)|supports? the (?:thesis|objection|claim))\b",
         "talk about the research behind the essay (\"{}\"). Make the point about the subject itself, or cut it.",
     ),
     (
@@ -100,7 +100,7 @@ pub fn find(sections: &[Section], topic: &str) -> Vec<Flag> {
 }
 
 /// The sentences of a text, each exactly as written, with the citation after its full stop if it has one.
-fn sentences(text: &str) -> Vec<&str> {
+pub(crate) fn sentences(text: &str) -> Vec<&str> {
     let end = Regex::new(r#"[.!?]["”’)]*(?:\s*\[[\d,\s]+\])*(\s+)["“‘(]*[\p{Lu}\d]"#).unwrap();
     let short = Regex::new(r"(?:\b(?:Dr|Mr|Mrs|Ms|Prof|St|vs|etc|e\.g|i\.e|al|No|Fig)|\b\p{Lu})\.$|^(?:The|So the|And the|But the) \w+\?$").unwrap();
     let mut found = Vec::new();
@@ -121,7 +121,7 @@ fn sentences(text: &str) -> Vec<&str> {
     found
 }
 
-fn without_quotes(text: &str) -> String {
+pub(crate) fn without_quotes(text: &str) -> String {
     Regex::new(r#""[^"]*"|“[^”]*”"#).unwrap().replace_all(text, "\"\"").into_owned()
 }
 
@@ -161,12 +161,14 @@ fn refuse(old: &str, new: &str, topic: &str) -> Option<String> {
     find(&[alone], topic).pop().map(|flag| format!("the rewrite had {}", flag.why))
 }
 
+/// The words of a text in lower case, without punctuation.
+pub(crate) fn words(text: &str) -> Vec<String> {
+    let word = Regex::new(r"[\p{L}\p{N}]+").unwrap();
+    word.find_iter(&text.to_lowercase()).map(|word| word.as_str().to_string()).collect()
+}
+
 /// Whether the checker's claim is about this sentence. It is asked for exact words but may trim or shorten them.
-fn about(claim: &str, sentence: &str) -> bool {
-    let words = |text: &str| -> Vec<String> {
-        let words = Regex::new(r"[\p{L}\p{N}]+").unwrap();
-        words.find_iter(&text.to_lowercase()).map(|word| word.as_str().to_string()).collect()
-    };
+pub(crate) fn about(claim: &str, sentence: &str) -> bool {
     let (claim, sentence) = (words(claim), words(sentence));
     let shared = claim.iter().filter(|word| sentence.contains(word)).count();
     !claim.is_empty() && shared * 3 >= claim.len().min(sentence.len()) * 2
@@ -286,16 +288,21 @@ Reply with one line per sentence and nothing else: its number, a full stop, and 
         list = list.join("\n\n"),
     );
     let reply = client.ask(Ask { models: &client.writer, prompt: &prompt, ..Ask::default() })?.text;
+    Ok(numbered_lines(&reply))
+}
+
+/// Each numbered line of a reply with its number. "CUT" is an empty sentence.
+pub(crate) fn numbered_lines(reply: &str) -> Vec<(usize, String)> {
     let line = Regex::new(r"(?m)^\s*(\d+)[.)]\s+(.+?)\s*$").unwrap();
     let read = |found: regex::Captures| {
         let new = if found[2].trim_end_matches('.') == "CUT" { "" } else { &found[2] };
         Some((found[1].parse().ok()?, new.to_string()))
     };
-    Ok(line.captures_iter(&reply).filter_map(read).collect())
+    line.captures_iter(reply).filter_map(read).collect()
 }
 
 /// Close the gap a cut sentence leaves.
-fn tidy(text: &str) -> String {
+pub(crate) fn tidy(text: &str) -> String {
     let paragraphs = text.split("\n\n").map(|p| p.trim().replace("  ", " "));
     paragraphs.filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
@@ -329,6 +336,7 @@ mod tests {
         for bad in [
             "Trees are pivotal to cities.",
             "No source here measures prompting at work.",
+            "This supports the thesis because the cut came with full pay.",
             "Sales fell, highlighting the need for change.",
             "The answer? More trees.",
         ] {

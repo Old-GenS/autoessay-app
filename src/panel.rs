@@ -234,10 +234,11 @@ Review it honestly. Numbers like [2] are links to sources.
 
 1. Score it from 1 to 10. 5 is competent but forgettable, 7 is good, 8 is ready to publish in {outlet}, 10 is among the best you have read.
 2. Give your overall verdict in one or two sentences.
-3. List the problems that matter most, at most 4, worst first. For each, give the section number (0 for the whole essay), what is wrong with the exact words it concerns, and how to fix it. Leave out nitpicks. If nothing serious is wrong, the list is empty.
+3. List the problems that matter most, at most {most}, worst first. For each, give the section number (0 for the whole essay), what is wrong with the exact words it concerns, and how to fix it. Leave out nitpicks. If nothing serious is wrong, the list is empty.
 
 Reply with only this JSON: {{"score": 6, "verdict": "...", "problems": [{{"section": 1, "problem": "...", "fix": "..."}}]}}"#,
             intro = introduce(&reviewer, brief),
+            most = brief.request.most_problems(),
             outlet = brief.request.style.outlet(),
             essay = numbered(&brief.title, essay),
         );

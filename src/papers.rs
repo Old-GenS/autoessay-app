@@ -15,7 +15,6 @@ use crate::request::Request;
 
 const SEARCH: &str = "https://api.openalex.org/works";
 const PER_SEARCH: usize = 8;
-const MOST_PAPERS: usize = 20;
 /// Characters of an abstract. Some records hold a whole report there.
 const LONGEST_ABSTRACT: usize = 1800;
 
@@ -86,7 +85,7 @@ impl Library {
                 }
             }
         }
-        Ok(Found { papers: merge(lists), searches, problem })
+        Ok(Found { papers: merge(lists, request.most_papers()), searches, problem })
     }
 
     /// Makes one search, which fails if the key is bad.
@@ -154,15 +153,16 @@ pub fn sources(papers: &[Paper]) -> Vec<Source> {
 fn choose_searches(client: &OpenRouter, request: &Request) -> Result<Vec<String>> {
     let prompt = format!(
         "Essay topic: {topic}{wishes}\n\n\
-         Write 4 searches for an index of research papers, to find studies this essay can rest on. Each has two parts:\n\
+         Write {count} searches for an index of research papers, to find studies this essay can rest on. Each has two parts:\n\
          - subject: the essay's exact subject, 1 to 3 words, as researchers write it in a title. It is matched as an \
          exact phrase, so use different names for the same subject across the searches if researchers do.\n\
          - angle: 1 to 3 more words that narrow it down.\n\
-         If the topic or the notes say which people or setting the essay is about, use them as the angle of at least 2 \
+         If the topic or the notes say which people or setting the essay is about, use them as the angle of at least half the \
          searches, because other searches mostly find papers on the subject's inner workings. Stay away from anything the \
          notes leave out. Cover the main effect, what people do with it, the strongest case against, and reviews of \
          the research. No quotes, years or operators.\n\n\
          Reply with only this JSON: {{\"searches\": [{{\"subject\": \"...\", \"angle\": \"...\"}}]}}",
+        count = request.paper_searches(),
         topic = request.topic,
         wishes = request.wishes(),
     );
@@ -189,7 +189,7 @@ fn choose_searches(client: &OpenRouter, request: &Request) -> Result<Vec<String>
             .map(|search| (part(search, "subject"), part(search, "angle")))
             .filter(|(subject, _)| !subject.is_empty())
             .map(|(subject, angle)| format!("\"{subject}\" {angle}").trim_end().to_string())
-            .take(4)
+            .take(request.paper_searches())
             .collect();
         ensure!(!searches.is_empty(), "no searches");
         Ok(searches)
@@ -234,7 +234,7 @@ fn abstract_text(index: &Value) -> Option<String> {
 }
 
 /// The best of every search first. A working paper and its journal version count as one: the most cited.
-fn merge(lists: Vec<Vec<Paper>>) -> Vec<Paper> {
+fn merge(lists: Vec<Vec<Paper>>, most: usize) -> Vec<Paper> {
     let mut best: Vec<Paper> = Vec::new();
     for place in 0..PER_SEARCH {
         for paper in lists.iter().filter_map(|list| list.get(place)) {
@@ -247,7 +247,7 @@ fn merge(lists: Vec<Vec<Paper>>) -> Vec<Paper> {
     }
     let mut urls = HashSet::new();
     best.retain(|paper| urls.insert(paper.url.clone()));
-    best.truncate(MOST_PAPERS);
+    best.truncate(most);
     best
 }
 
@@ -269,7 +269,7 @@ pub mod tests {
         assert_eq!(first.summary, "Ridership rose 3% then 3%");
         let journal = read_paper(&work("Free Transit", "10.1/b", 50)).unwrap();
         let other = read_paper(&work("Other", "10.1/c", 1)).unwrap();
-        assert_eq!(merge(vec![vec![first], vec![journal.clone(), other.clone()]]), [journal, other]);
+        assert_eq!(merge(vec![vec![first], vec![journal.clone(), other.clone()]], 20), [journal, other]);
         assert!(read_paper(&json!({"title": "No abstract", "doi": "https://doi.org/1"})).is_none());
     }
 
