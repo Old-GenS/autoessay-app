@@ -16,6 +16,7 @@ pub const EDITOR: &str = "xiaomi/mimo-v2.6-flash";
 
 /// What the pick "free" stands for. Free models are often busy, and OpenRouter then moves on to the
 /// next one in the list.
-pub const FREE_WRITERS: &[&str] = &["nvidia/nemotron-3-ultra-550b-a55b:free", "recursive/flint-v1.1:free"];
+pub const FREE_WRITERS: &[&str] =
+    &["nvidia/nemotron-3-ultra-550b-a55b:free", "z-ai/glm-5.3:free", "nvidia/nemotron-3.5-lightning:free"];
 pub const FREE_EDITORS: &[&str] =
     &["prime-intellect/intellect-4:free", "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"];

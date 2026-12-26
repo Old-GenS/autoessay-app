@@ -237,7 +237,10 @@ impl OpenRouter {
         // A model can fail part way through, and that arrives with HTTP 200 inside the choice.
         for error in [&reply["error"], &reply["choices"][0]["error"]] {
             if error.is_object() {
-                return Err((explain(error), passing(error["code"].as_i64().unwrap_or(0))));
+                let code = error["code"].as_i64().unwrap_or(0);
+                // The company running the model lost it. A model OpenRouter doesn't know names no provider.
+                let lost = code == 404 && error["metadata"]["provider_name"].is_string();
+                return Err((explain(error), passing(code) || lost));
             }
         }
         if status >= 400 {
@@ -363,6 +366,8 @@ mod tests {
             (Some((429, r#"{"error": {"code": 429, "message": "Slow down"}}"#)), 2),
             (Some((200, r#"{"choices": [{"error": {"code": 502, "message": "Died"}}]}"#)), 2),
             (Some((200, r#"{"choices": [{"message": {"content": ""}, "finish_reason": "stop"}]}"#)), 2),
+            (Some((404, r#"{"error": {"code": 404, "message": "Provider returned error", "metadata": {"provider_name": "P"}}}"#)), 2),
+            (Some((404, r#"{"error": {"code": 404, "message": "No such model"}}"#)), 1),
             (Some((401, r#"{"error": {"code": 401, "message": "User not found."}}"#)), 1),
         ] {
             let tries = std::sync::Arc::new(Mutex::new(0));
