@@ -21,7 +21,8 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
 9. **Anti-slop check.** Code counts the patterns that make writing sound like AI, and only the flagged
    sentences are rewritten. In its first real essay it fixed 2 of 5. It now tries again and says why it left one.
 10. **Plan check** before any writing. A bad plan is made again once, then the run stops. With free models it caught the plan that turned
-   a real essay into sums about a restaurant bill, and passed the plans of seven real essays. Not yet tried with the default models.
+   a real essay into sums about a restaurant bill, and passed the plans of seven real essays. With the default models it has passed one good plan,
+   in a run that later stopped on an empty answer. Empty answers are now asked for again.
 
 ## Compared with the first autoessay
 

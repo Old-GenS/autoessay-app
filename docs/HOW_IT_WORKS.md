@@ -71,6 +71,7 @@ sentence that fails it is undone, with the problem listed in `review.md`, since 
 - When OpenAlex is busy it turns away searches without a key and asks for a wait of up to a minute. The app waits and
   tries again twice. If no paper search works, the run stops there, which costs a fraction of a cent.
 - If only some paper searches fail, the run goes on with what it has, and `research.md` says so.
+- When a model sends an empty answer it is asked again, up to three times in all. Then the run stops.
 - A URL in the notes that the search did not return is marked "do not use". Leaving out "www." or the part
   after "?" is fine, unless that could mean two different pages.
 - A citation number that is not in the source list is removed.

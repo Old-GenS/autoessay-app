@@ -12,6 +12,8 @@ use crate::{EDITOR, FREE_EDITORS, FREE_WRITERS, WRITER};
 
 /// A run makes dozens of calls, so one dropped connection must not end it.
 const TRIES: u32 = 5;
+/// A model sometimes sends nothing at all. Each try is paid for, so there are fewer.
+const EMPTY_TRIES: u32 = 3;
 const BASE_URL: &str = "https://openrouter.ai/api/v1";
 
 /// Sends one request (path, JSON body) and returns the HTTP status and the reply's text.
@@ -151,15 +153,23 @@ impl OpenRouter {
             body["provider"] = json!({"require_parameters": true});
         }
 
-        let reply = self.call("/chat/completions", Some(&body))?;
-        *self.spent.lock().unwrap() += reply["usage"]["cost"].as_f64().unwrap_or(0.0);
+        let mut tried = 0;
+        let reply = loop {
+            let reply = self.call("/chat/completions", Some(&body))?;
+            *self.spent.lock().unwrap() += reply["usage"]["cost"].as_f64().unwrap_or(0.0);
+            tried += 1;
+            let text = reply["choices"][0]["message"]["content"].as_str().unwrap_or_default();
+            if !text.trim().is_empty() || tried == EMPTY_TRIES {
+                break reply;
+            }
+        };
 
         let choice = &reply["choices"][0];
         let model = reply["model"].as_str().map_or_else(|| ask.models.join(" or "), str::to_string);
         let reason = choice["finish_reason"].as_str().unwrap_or("none given");
         let text = choice["message"]["content"].as_str().unwrap_or_default();
         if text.trim().is_empty() {
-            bail!("{model} sent an empty answer (finish_reason: {reason})");
+            bail!("{model} sent an empty answer {EMPTY_TRIES} times (finish_reason: {reason})");
         }
         if reason == "length" {
             bail!("{model} was cut off before it finished its answer");
@@ -345,6 +355,7 @@ mod tests {
             (None, 2),
             (Some((429, r#"{"error": {"code": 429, "message": "Slow down"}}"#)), 2),
             (Some((200, r#"{"choices": [{"error": {"code": 502, "message": "Died"}}]}"#)), 2),
+            (Some((200, r#"{"choices": [{"message": {"content": ""}, "finish_reason": "stop"}]}"#)), 2),
             (Some((401, r#"{"error": {"code": 401, "message": "User not found."}}"#)), 1),
         ] {
             let tries = std::sync::Arc::new(Mutex::new(0));
@@ -361,6 +372,16 @@ mod tests {
             assert_eq!(answer.is_ok(), expected_tries == 2);
             assert_eq!(*tries.lock().unwrap(), expected_tries);
         }
+    }
+
+    #[test]
+    fn a_model_that_only_sends_nothing_is_given_up_on_and_every_try_is_counted() {
+        let client = OpenRouter::with(|_, _| {
+            Ok((200, r#"{"choices": [{"message": {"content": ""}}], "usage": {"cost": 0.5}}"#.to_string()))
+        });
+        let error = client.ask(Ask { models: &["m/x".into()], prompt: "Hello", ..Ask::default() }).unwrap_err();
+        assert!(error.to_string().contains("empty answer 3 times"), "{error}");
+        assert_eq!(client.spent(), 1.5);
     }
 
     #[test]
