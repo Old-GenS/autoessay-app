@@ -13,7 +13,7 @@ use crate::check::{Review, at_once, check_and_fix};
 use crate::openrouter::{Ask, OpenRouter, Source};
 use crate::panel::{Brief, Checked, Opinion, Revised, one_line, report, revise};
 use crate::papers::{self, Library};
-use crate::request::Request;
+use crate::request::{Request, Style};
 use crate::slop::polish;
 
 /// Goes with every request to write the last section.
@@ -31,10 +31,22 @@ pub struct Section {
     pub text: String,
 }
 
-struct Outline {
-    title: String,
-    thesis: String,
-    sections: Vec<Section>,
+pub struct Outline {
+    pub title: String,
+    pub thesis: String,
+    pub sections: Vec<Section>,
+}
+
+impl Outline {
+    /// The sections as a list, the way the writer sees them.
+    fn plan(&self) -> String {
+        let line = |s: &Section| format!("- {} ({} words): {}", s.heading, s.words, s.plan);
+        self.sections.iter().map(line).collect::<Vec<_>>().join("\n")
+    }
+
+    fn describe(&self) -> String {
+        format!("{}\n\n{}\n\n{}", self.title, self.thesis, self.plan())
+    }
 }
 
 /// Every run goes through these in order. The app's window lists them too (app/ui/index.html).
@@ -162,14 +174,29 @@ pub fn write_essay(
 
     stage(1);
     step("Planning the argument");
-    let Outline { title, thesis, mut sections } = outline(client, request, &notes)?;
-    let plan: Vec<String> = sections
-        .iter()
-        .map(|s| format!("- {} ({} words): {}", s.heading, s.words, s.plan))
-        .collect();
-    let plan = plan.join("\n");
-    work(&format!("{title}\n\n{thesis}\n\n{plan}"));
-    save("outline.md", format!("# {title}\n\n{thesis}\n\n{plan}\n"))?;
+    let mut outline = plan_essay(client, request, &notes, None)?;
+    work(&outline.describe());
+    step("Checking the plan before writing");
+    let mut turned_down = String::new();
+    let problems = check_plan(client, request, &notes, &outline)?;
+    if !problems.is_empty() {
+        let problems = problems.join("\n- ");
+        work(&format!("This plan won't do:\n- {problems}"));
+        turned_down = format!("\n## Turned down first\n\n{}\n\nWhy:\n- {problems}\n", outline.describe());
+        step("Planning again");
+        outline = plan_essay(client, request, &notes, Some(&turned_down))?;
+        work(&outline.describe());
+        step("Checking the new plan");
+        let problems = check_plan(client, request, &notes, &outline)?;
+        if !problems.is_empty() {
+            let problems = problems.join("\n- ");
+            save("outline.md", format!("# {}\n\nWhy this one was turned down too:\n- {problems}\n{turned_down}", outline.describe()))?;
+            bail!("Two plans in a row were not good enough, so the essay stopped before the expensive part. Try again, or word the topic differently. What was wrong with the last one:\n- {problems}");
+        }
+    }
+    let plan = outline.plan();
+    save("outline.md", format!("# {}\n{turned_down}", outline.describe()))?;
+    let Outline { title, thesis, mut sections } = outline;
 
     stage(2);
     for i in 0..sections.len() {
@@ -265,7 +292,73 @@ pub(crate) fn join(sections: &[Section]) -> String {
     sections.iter().map(|s| format!("## {}\n\n{}\n\n", s.heading, s.text)).collect()
 }
 
-fn outline(client: &OpenRouter, request: &Request, notes: &str) -> Result<Outline> {
+/// What is badly wrong with a plan. Empty when it is good enough to write from. The writer checks it,
+/// because the editor made it.
+pub fn check_plan(client: &OpenRouter, request: &Request, notes: &str, outline: &Outline) -> Result<Vec<String>> {
+    let citation = Regex::new(r"\[\d+(?:\s*,\s*\d+)*\]").unwrap();
+    let uses_notes = outline.sections.iter().filter(|section| citation.is_match(&section.plan)).count();
+    // A personal essay can rest on the person's own notes.
+    if request.style != Style::PersonalEssay && uses_notes * 2 < outline.sections.len() {
+        return Ok(vec![format!(
+            "Only {uses_notes} of its {} sections use the research. Each section needs evidence from the notes, with source numbers.",
+            outline.sections.len()
+        )]);
+    }
+    let sections: Vec<String> =
+        outline.sections.iter().enumerate().map(|(i, s)| format!("Section {}. {}: {}", i + 1, s.heading, s.plan)).collect();
+    let prompt = format!(
+        r#"Topic: {topic}{wishes}
+
+Research notes:
+{notes}
+
+A plan for {what} on that topic:
+
+Title: {title}
+Thesis: {thesis}
+{sections}
+
+Decide whether this plan is fit to write from. Turn it down only for something this serious:
+- a section is not about the topic at all, such as a sum or a story that says nothing about it
+- the plan as a whole answers a different question from the one the topic asks
+
+Anything smaller is fine: a disputable claim, wording, order or length. Most plans are fit. How much evidence a section has, or whether it has any, is never a reason. Neither is a made-up example that helps explain a point about the topic.
+
+If the plan is fit, reply with only: OK
+If not, reply with only one line for each serious problem, starting with "PROBLEM:", that names the section and says what is wrong."#,
+        topic = request.topic,
+        wishes = request.wishes(),
+        what = request.what(),
+        title = outline.title,
+        thesis = outline.thesis,
+        sections = sections.join("\n"),
+    );
+    let mut reply = String::new();
+    for _ in 0..2 {
+        reply = client.ask(Ask { models: &client.writer, prompt: &prompt, ..Ask::default() })?.text;
+        if let Some(problems) = read_verdict(&reply) {
+            return Ok(problems);
+        }
+    }
+    bail!("{} answered the plan check in the wrong format twice: {}", client.writer.join(" or "), one_line(&reply))
+}
+
+/// The problems in a reply, none for "OK", or `None` if it is neither.
+fn read_verdict(reply: &str) -> Option<Vec<String>> {
+    let clean = |line: &str| line.trim().trim_start_matches(['-', '*', ' ']).replace("**", "");
+    let problems: Vec<String> = reply
+        .lines()
+        .filter_map(|line| clean(line).strip_prefix("PROBLEM:").map(|problem| problem.trim().to_string()))
+        .collect();
+    let ok = reply.lines().any(|line| clean(line).trim_end_matches('.') == "OK");
+    (ok || !problems.is_empty()).then_some(problems)
+}
+
+/// `turned_down` is an earlier plan and what was wrong with it.
+fn plan_essay(client: &OpenRouter, request: &Request, notes: &str, turned_down: Option<&str>) -> Result<Outline> {
+    let again = turned_down
+        .map(|plan| format!("\n\nAn earlier plan was turned down. Start afresh from the topic and the notes, and don't repeat what was wrong with it:\n{plan}"))
+        .unwrap_or_default();
     let words = request.words;
     let (naming, audience) = request.reader.planning();
     let papers = request.style.papers().map(|how| format!(" {how}")).unwrap_or_default();
@@ -286,7 +379,7 @@ Be choosy. Most notes should be left out. For each section, plan:
 - {naming}
 A section needs an idea a reader could repeat to a friend. A list of findings is not one.
 {audience} Draw on several sources instead of leaning on one.{papers} If notes contradict each other about a fact, leave that fact out.
-Before you settle on a claim, look for notes that cut against it. If there are any, make the claim small enough to be true of all of them, or plan to name the strongest one and answer it. Never drop such a note silently, and never plan a general rule from one study when another found the opposite.
+Before you settle on a claim, look for notes that cut against it. If there are any, make the claim small enough to be true of all of them, or plan to name the strongest one and answer it. Never drop such a note silently, and never plan a general rule from one study when another found the opposite.{again}
 
 Reply with only this JSON: {{"title": "...", "thesis": "...", "sections": [{{"heading": "...", "plan": "...", "words": 100}}]}}"#,
         topic = request.topic,
@@ -420,7 +513,7 @@ fn finish_sources(body: &str, sources: &[Source]) -> String {
 mod tests {
     use super::*;
     use crate::papers::tests::work;
-    use crate::request::{Reader, Style};
+    use crate::request::Reader;
 
     fn sources(urls: &[&str]) -> Vec<Source> {
         let source = |url: &&str| Source { url: url.to_string(), title: format!("T{}", url.len()) };
@@ -464,10 +557,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_whole_run_goes_through_every_stage_and_saves_its_history() {
-        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    type Asked = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+    /// Fake models that plan with each of `plans` in turn, and the prompts they were sent.
+    fn fake(plans: &[&str]) -> (OpenRouter, Asked) {
+        let asked = Asked::default();
         let seen = asked.clone();
+        let plans = std::sync::Mutex::new(plans.iter().rev().map(|plan| plan.to_string()).collect::<Vec<_>>());
         let client = OpenRouter::with(move |_, body| {
             let body = body.unwrap();
             seen.lock().unwrap().push(body["messages"].to_string());
@@ -477,12 +573,15 @@ mod tests {
             } else if schema["searches"].is_object() {
                 json!({"searches": [{"subject": "tree shade", "angle": "streets"}]}).to_string()
             } else if schema["thesis"].is_object() {
-                let section = json!({"heading": "Shade", "plan": "p", "words": 100});
+                let plan = plans.lock().unwrap().pop().expect("planned too often");
+                let section = json!({"heading": "Shade", "plan": plan, "words": 100});
                 json!({"title": "Trees", "thesis": "H", "sections": [section, section, section]}).to_string()
             } else if schema["unsupported"].is_object() {
                 json!({"unsupported": []}).to_string()
             } else if schema["score"].is_object() {
                 json!({"score": 9, "verdict": "Good\nstuff", "problems": []}).to_string()
+            } else if body["messages"].to_string().contains("Decide whether this plan") {
+                "OK".to_string()
             } else {
                 format!("{}[1][2]", "word ".repeat(100))
             };
@@ -490,13 +589,10 @@ mod tests {
             let message = json!({"content": content, "annotations": [link]});
             Ok((200, json!({"choices": [{"message": message}], "usage": {"cost": 0.01}}).to_string()))
         });
-        let folder = std::env::temp_dir().join(format!("autoessay-run-{}", std::process::id()));
-        let stages = std::cell::RefCell::new(Vec::new());
-        let show = |progress: Progress| {
-            if let Progress::Stage(name) = progress {
-                stages.borrow_mut().push(name);
-            }
-        };
+        (client, asked)
+    }
+
+    fn trees() -> (Library, Request) {
         let request = Request {
             topic: "trees".into(),
             words: 300,
@@ -504,7 +600,20 @@ mod tests {
             reader: Reader::Expert,
             notes: "I plant trees in Leeds".into(),
         };
-        let library = Library::with(|_| Ok(json!({"results": [work("Tree shade", "10.1/a", 5)]}).to_string()));
+        (Library::with(|_| Ok(json!({"results": [work("Tree shade", "10.1/a", 5)]}).to_string())), request)
+    }
+
+    #[test]
+    fn a_whole_run_goes_through_every_stage_and_saves_its_history() {
+        let (client, asked) = fake(&["Shade helps [1]"]);
+        let (library, request) = trees();
+        let folder = std::env::temp_dir().join(format!("autoessay-run-{}", std::process::id()));
+        let stages = std::cell::RefCell::new(Vec::new());
+        let show = |progress: Progress| {
+            if let Progress::Stage(name) = progress {
+                stages.borrow_mut().push(name);
+            }
+        };
         write_essay(&client, &library, &request, &folder, &show).unwrap();
         for prompt in asked.lock().unwrap().iter() {
             assert!(prompt.contains("I plant trees in Leeds"), "a step never saw the notes: {prompt}");
@@ -518,8 +627,33 @@ mod tests {
         assert!(read("research.md").contains("Shade cuts heat [1]\n\nSources [1] to [1] are research papers."));
         assert!(read("review.md").contains("- Expert, 9/10: Good stuff\n"));
         let history = read("revisions.md");
-        assert!(history.contains("Expert, 9/10: Good stuff\n") && history.ends_with("## Cost\n\n$0.12, 1 min\n"), "{history}");
+        assert!(history.contains("Expert, 9/10: Good stuff\n") && history.ends_with("## Cost\n\n$0.13, 1 min\n"), "{history}");
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_bad_plan_is_made_again_once_and_then_stops_the_run() {
+        let sum = "0.20 × 58 = 11.60. Tip is $11.60; total is $69.60.";
+        let (library, request) = trees();
+        for (name, plans) in [("again", [sum, "Shade helps [1]"]), ("stop", [sum, sum])] {
+            let (client, asked) = fake(&plans);
+            let folder = std::env::temp_dir().join(format!("autoessay-plan-{name}-{}", std::process::id()));
+            let result = write_essay(&client, &library, &request, &folder, &|_| {});
+            let read = |name: &str| fs::read_to_string(folder.join(name)).unwrap_or_default();
+            assert!(read("outline.md").contains("Only 0 of its 3 sections use the research"));
+            let asked = asked.lock().unwrap();
+            assert!(asked.iter().any(|prompt| prompt.contains("An earlier plan was turned down") && prompt.contains("Tip is $11.60")));
+            let wrote = asked.iter().any(|prompt| prompt.contains("Write only the section"));
+            assert_eq!((result.is_ok(), wrote, read("essay.md").is_empty()), (name == "again", name == "again", name == "stop"));
+            fs::remove_dir_all(folder).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_plan_verdict_is_ok_or_a_list_of_problems() {
+        assert_eq!(read_verdict("**OK**"), Some(vec![]));
+        assert_eq!(read_verdict("Not fit.\n- **PROBLEM:** Section 2 is a sum."), Some(vec!["Section 2 is a sum.".into()]));
+        assert_eq!(read_verdict("It looks fine to me"), None);
     }
 
     #[test]

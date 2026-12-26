@@ -5,6 +5,7 @@
 | Papers | Editor | Academic, technical and policy essays only. 4 searches in OpenAlex, and up to 20 papers with their abstracts go to the research step |
 | Research | Editor | Up to 3 web searches and 15 pages. Notes keep one fact per bullet with its URL |
 | Outline | Editor | A title, a thesis and 3 to 8 sections, depending on length, with only the strongest evidence |
+| Plan check | Writer | Turns down a plan that is off the topic, is mostly examples or sums, or doesn't use the research. See below |
 | Draft | Writer | One section at a time, each seeing what is already written |
 | Check | Editor | Every section is compared with the notes. One with problems is rewritten once, and the better version is kept |
 | Review | Editor | An expert, a reader like the one the essay is for, and an editor each read the whole essay, score it and list its worst problems |
@@ -75,6 +76,9 @@ sentence that fails it is undone, with the problem listed in `review.md`, since 
 - A citation number that is not in the source list is removed.
 - The plan has to answer notes that cut against a claim, or make the claim smaller. The check lists a claim stated as a
   general rule when another note found otherwise.
+- A plan is turned down only for something serious. Code first counts the sections that cite the research: fewer than half
+  is a no, except in a personal essay. Then the writer, which didn't make the plan, reads it. A bad plan is made again once,
+  told what was wrong. If the second is bad too, the run stops before any writing. `outline.md` keeps the plans turned down and why.
 - The check lists any statement the notes don't support or contradict each other about, and any wrong
   source number.
 

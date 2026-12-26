@@ -20,6 +20,8 @@ One step at a time. A step is done when it has worked with real OpenRouter answe
    sources were papers, but most were too technical. The searches have been fixed since, and only tried with free models. An optional free key keeps it working when OpenAlex is busy.
 9. **Anti-slop check.** Code counts the patterns that make writing sound like AI, and only the flagged
    sentences are rewritten. In its first real essay it fixed 2 of 5. It now tries again and says why it left one.
+10. **Plan check** before any writing. A bad plan is made again once, then the run stops. With free models it caught the plan that turned
+   a real essay into sums about a restaurant bill, and passed the plans of seven real essays. Not yet tried with the default models.
 
 ## Compared with the first autoessay
 
@@ -31,7 +33,7 @@ The first app (`Old-GenS/autoessay`, branch `desktop-app`) set the flow. None of
 | Writer and evaluator are different models | Yes |
 | Pick models from OpenRouter's list | Yes: writer and reviewer. It had one per stage |
 | Outline | Yes |
-| Outline reviewed, and redone if weak | **No** |
+| Outline reviewed, and redone if weak | Yes, but only for serious problems |
 | Sections drafted one at a time | Yes |
 | Every claim checked against the research | Yes, with one rewrite |
 | Each section scored for accuracy, coherence, style and sources, and rewritten until it passes | **No.** Three reviewers score the whole essay, for up to two rewrites |
@@ -47,11 +49,10 @@ The first app (`Old-GenS/autoessay`, branch `desktop-app`) set the flow. None of
 
 ## Next, in this order
 
-10. **Deep research**, as a choice: read whole pages, and check facts against them instead of the notes.
-11. **More of its own for each style:** people and scenes for magazine, questions for you before a personal
+11. **Deep research**, as a choice: read whole pages, and check facts against them instead of the notes.
+12. **More of its own for each style:** people and scenes for magazine, questions for you before a personal
     essay, official documentation for technical, official figures and compared options for policy.
-12. **Your own voice**, from samples of your writing.
-13. **Outline review** before any writing.
+13. **Your own voice**, from samples of your writing.
 14. **Stop a run.**
 15. **Edit a section, or rewrite it with your notes.**
 
